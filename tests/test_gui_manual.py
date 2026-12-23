@@ -29,13 +29,22 @@ _CLI_INVOCATION_RE = re.compile(
 
 #: 必须有的大章节（少了就说明内容被删/被合并回别的文档）。
 _REQUIRED_SECTIONS = (
-    "## 第 5 章 七个页签详解",
+    "## 第 5 章 八个页签详解",
     "## 第 6 章 对话框与参数详解",
     "## 第 7 章 关键机制与注意事项",
 )
 
 #: 七个页签一个都不能漏讲。
-_REQUIRED_PAGES = ("升级配置", "Dashboard", "主机", "设备", "升级 Job", "任务执行", "日志")
+_REQUIRED_PAGES = (
+    "升级配置",
+    "Dashboard",
+    "主机",
+    "设备",
+    "升级 Job",
+    "任务执行",
+    "驱动",
+    "日志",
+)
 
 
 def test_gui_manual_exists_and_covers_every_tab() -> None:

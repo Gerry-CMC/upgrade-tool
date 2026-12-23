@@ -47,7 +47,7 @@ def _text(executor: Any, command: str, timeout: int) -> str:
     """跑一条只读命令；失败返回空串（不抛）。"""
     try:
         result = executor.run(command, timeout=timeout)
-    except Exception:  # noqa: BLE001 - 探针绝不因单条命令中断
+    except Exception:
         return ""
     if result.return_code != 0:
         return ""

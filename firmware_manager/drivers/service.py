@@ -119,7 +119,7 @@ def _probe_one(host: Host, *, modules: Sequence[str], settings: Settings) -> Hos
             modules=modules,
             timeout=settings.timeout.discovery_timeout,
         )
-    except Exception:  # noqa: BLE001 - 单主机探针失败不得带走整轮
+    except Exception:
         return None
     finally:
         with contextlib.suppress(Exception):

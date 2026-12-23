@@ -563,6 +563,7 @@ def test_tabs_replace_the_top_toolbar(layout: dict) -> None:
         "设备",
         "升级 Job",
         "任务执行",
+        "驱动",
         "日志",
     ]
 

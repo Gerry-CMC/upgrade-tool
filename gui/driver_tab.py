@@ -1,0 +1,211 @@
+"""「驱动」页签 —— 产品卡内核驱动（rpm/deb）的主机级扫描与安装。
+
+**独立 QWidget（不走 Mixin）**：``docs/复杂度欠账.md`` 明确「新页签按真正的
+QWidget 子类实现，不要再加 Mixin」——``MainWindow`` 只负责装配。
+
+与固件流程**刻意不共用**：不写 Job/Task、不进 SQLite、不碰固件 FSM。
+两个动作：
+
+* **① 扫描驱动状态**：只读探针（OS 键 / 包管理器 / 已装版本 / 启动盘归属）+ 计划；
+* **② 安装/升级驱动**：同一份决策表 → 上传包 → 包管理器安装 → 模块版本校验。
+
+所有判定都在 ``firmware_manager.drivers.planner``（纯函数）里，本模块只负责
+取参数、起 Worker（:class:`gui.driver_worker.DriverWorker`）、把结果填回表格。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+_DRIVER_COLUMNS: tuple[str, ...] = (
+    "主机",
+    "厂商",
+    "OS 键",
+    "已装版本",
+    "目标版本",
+    "动作",
+    "结果",
+    "说明",
+)
+
+
+class DriverTab(QWidget):
+    """「驱动」页签。``window`` 只用于取配置上下文 / 清单 / 起 Worker 的既有入口。"""
+
+    def __init__(self, window) -> None:
+        super().__init__()
+        self._window = window
+        self._build()
+
+    # ------------------------------------------------------------------ #
+    # 建界面
+    # ------------------------------------------------------------------ #
+    def _build(self) -> None:
+        window = self._window
+        layout = QVBoxLayout(self)
+
+        bar = QHBoxLayout()
+        hint = QLabel(
+            "主机级驱动安装/升级（rpm/deb）：每主机每厂商一份；卡下系统直接阻断，不自动重启"
+        )
+        hint.setToolTip(
+            "驱动是「每主机每厂商一份」的内核模块包（如 ps3stor）。\n"
+            "先点「① 扫描驱动状态」看结论，确认后再点「② 安装/升级驱动」。\n"
+            "操作系统所在盘挂在受管卡下（卡下系统）时会被直接阻断。"
+        )
+        bar.addWidget(hint)
+        bar.addStretch(1)
+
+        bar.addWidget(QLabel("驱动仓库"))
+        self.drivers_root_edit = QLineEdit("drivers")
+        self.drivers_root_edit.setToolTip(
+            "驱动包仓库根目录（含 DRIVERS.sha256）：<仓库根>/<厂商>/<os_key>/<版本>/"
+        )
+        self.drivers_root_edit.setMinimumWidth(180)
+        bar.addWidget(self.drivers_root_edit)
+
+        bar.addWidget(QLabel("厂商"))
+        self.driver_vendor_combo = QComboBox()
+        self.driver_vendor_combo.setEditable(True)
+        self.driver_vendor_combo.setMinimumWidth(120)
+        self.driver_vendor_combo.setToolTip(
+            "厂商键（小写，如 linkdata / broadcom）；点「① 扫描驱动状态」后自动填充"
+        )
+        bar.addWidget(self.driver_vendor_combo)
+
+        self.driver_scan_button = window._button(
+            "① 扫描驱动状态", self._on_scan, "只读探测：不装、不传、不写硬件"
+        )
+        bar.addWidget(self.driver_scan_button)
+        self.driver_install_button = window._button(
+            "② 安装/升级驱动", self._on_install, "上传包 → 包管理器安装 → 模块版本校验"
+        )
+        bar.addWidget(self.driver_install_button)
+        layout.addLayout(bar)
+
+        self.driver_table = window._new_table(_DRIVER_COLUMNS)
+        layout.addWidget(self.driver_table, 1)
+
+        self.driver_log = QPlainTextEdit()
+        self.driver_log.setReadOnly(True)
+        self.driver_log.setMaximumHeight(140)
+        layout.addWidget(self.driver_log)
+
+    # ------------------------------------------------------------------ #
+    # 公共
+    # ------------------------------------------------------------------ #
+    def _log_line(self, text: str) -> None:
+        self.driver_log.appendPlainText(str(text))
+        self._window._set_status(str(text).splitlines()[0] if text else "")
+
+    def _common(self) -> tuple[Any, list, str, str] | None:
+        """取 ctx / 启用主机 / 驱动仓库 / 厂商 —— 缺一就提示并返回 None。"""
+        window = self._window
+        ctx = window._require_inventory()
+        if ctx is None:
+            return None
+        hosts = window._enabled_hosts(ctx)
+        if not hosts:
+            return None
+        drivers_root = (self.drivers_root_edit.text() or "").strip() or "drivers"
+        vendor = (self.driver_vendor_combo.currentText() or "").strip().lower()
+        return ctx, hosts, drivers_root, vendor
+
+    def _start(self, worker) -> None:
+        """先在本线程把驱动模块导完（并发首次导入会触发导入锁死锁），再交给主窗口起线程。"""
+        from firmware_manager.drivers import (  # noqa: F401
+            executor,
+            planner,
+            probe,
+            repository,
+            service,
+        )
+
+        worker.progress.connect(self._log_line)
+        worker.failed.connect(self._window._on_failed)
+        worker.finished_ok.connect(self._on_done)
+        self._window._run_worker(worker)
+
+    # ------------------------------------------------------------------ #
+    # 动作
+    # ------------------------------------------------------------------ #
+    def _on_scan(self) -> None:
+        from gui.driver_worker import DriverWorker
+
+        common = self._common()
+        if common is None:
+            return
+        ctx, hosts, drivers_root, vendor = common
+        self._start(
+            DriverWorker(
+                ctx=ctx,
+                hosts=hosts,
+                drivers_root=drivers_root,
+                vendor=vendor or None,
+                mode="scan",
+            )
+        )
+
+    def _on_install(self) -> None:
+        from gui.driver_worker import DriverWorker
+
+        common = self._common()
+        if common is None:
+            return
+        ctx, hosts, drivers_root, vendor = common
+        if not vendor:
+            self._window._warn("先在「厂商」框里填厂商键（如 linkdata），再点「② 安装/升级驱动」")
+            return
+        answer = QMessageBox.question(
+            self,
+            "安装/升级驱动",
+            f"将对 {len(hosts)} 台已启用主机安装/升级 {vendor} 驱动。\n"
+            "安装后需要重启主机才能加载新模块（本工具不会自动重启）。\n\n继续？",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._start(
+            DriverWorker(
+                ctx=ctx,
+                hosts=hosts,
+                drivers_root=drivers_root,
+                vendor=vendor,
+                mode="install",
+            )
+        )
+
+    def _on_done(self, payload: dict) -> None:
+        rows = payload.get("rows") or []
+        if rows:
+            self._window._fill_table(
+                self.driver_table, [tuple(str(v or "") for v in row) for row in rows]
+            )
+        vendors = payload.get("vendors") or []
+        if vendors:
+            current = self.driver_vendor_combo.currentText().strip().lower()
+            existing = {
+                self.driver_vendor_combo.itemText(i)
+                for i in range(self.driver_vendor_combo.count())
+            }
+            for name in vendors:
+                if name and name not in existing:
+                    self.driver_vendor_combo.addItem(name)
+            if current:
+                self.driver_vendor_combo.setCurrentText(current)
+            elif self.driver_vendor_combo.count():
+                self.driver_vendor_combo.setCurrentIndex(0)
+        self._log_line(str(payload.get("summary") or "完成"))
+
+
+__all__ = ["DriverTab", "_DRIVER_COLUMNS"]

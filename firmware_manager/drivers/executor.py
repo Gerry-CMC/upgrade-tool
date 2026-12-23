@@ -253,7 +253,7 @@ def _install_one(
             reboot_required=True,
             message=f"安装完成（{actual}），重启后加载新模块",
         )
-    except Exception as exc:  # noqa: BLE001 - 单主机失败不得带走整轮
+    except Exception as exc:
         journal.line("异常", f"{type(exc).__name__}: {exc}")
         return _fail(entry, DriverCode.INSTALL_FAILED, f"执行异常：{type(exc).__name__}: {exc}")
     finally:
@@ -302,7 +302,7 @@ def run_driver_job(
                 entry = futures[future]
                 try:
                     results[entry.host_id] = future.result()
-                except Exception as exc:  # noqa: BLE001 - 兜底：线程池异常也不得丢主机
+                except Exception as exc:
                     results[entry.host_id] = _fail(
                         entry, DriverCode.INSTALL_FAILED, f"线程异常：{type(exc).__name__}: {exc}"
                     )

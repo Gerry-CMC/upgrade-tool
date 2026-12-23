@@ -1,0 +1,147 @@
+"""GUI「驱动」页签 —— 页签存在、控件齐备、与 worker 契约对齐（T9）。
+
+窗口断言跑在子进程里（同 ``tests/test_gui_layout.py`` 的理由：无头 Linux 上
+``QFontDatabase`` 可能直接 abort 掉整个 pytest）。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6", reason="GUI 依赖未安装（Linux CLI 场景允许不装）")
+
+if sys.platform == "linux" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+_ROOT = Path(__file__).resolve().parent.parent
+_MARK = "<<<DRIVER_GUI>>>"
+
+_QT_ABORT_HINTS = (
+    "could not load the Qt platform plugin",
+    "could not connect to display",
+    "Aborted",
+    "This application failed to start",
+)
+
+
+def _probe_window() -> dict:
+    script = f"""
+import json, os, sys
+sys.path.insert(0, {str(_ROOT)!r})
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from gui.main import MainWindow
+
+w = MainWindow()
+tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+page = w.tabs.widget(tabs.index("驱动")) if "驱动" in tabs else None
+buttons = []
+headers = []
+drivers_root = ""
+vendor_editable = False
+log_readonly = False
+if page is not None:
+    from PySide6.QtWidgets import QPushButton
+    buttons = [b.text() for b in page.findChildren(QPushButton)]
+    tbl = page.driver_table
+    headers = [tbl.horizontalHeaderItem(c).text() for c in range(tbl.columnCount())]
+    drivers_root = page.drivers_root_edit.text()
+    vendor_editable = page.driver_vendor_combo.isEditable()
+    log_readonly = page.driver_log.isReadOnly()
+print({_MARK!r} + json.dumps({{
+    "tabs": tabs,
+    "has_page": page is not None,
+    "buttons": buttons,
+    "headers": headers,
+    "drivers_root": drivers_root,
+    "vendor_editable": vendor_editable,
+    "log_readonly": log_readonly,
+}}, ensure_ascii=False))
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=str(_ROOT),
+    )
+    for line in proc.stdout.splitlines():
+        if line.startswith(_MARK):
+            return json.loads(line[len(_MARK) :])
+    stderr = proc.stderr or ""
+    if any(hint in stderr for hint in _QT_ABORT_HINTS):
+        pytest.skip("Qt 无法在当前环境启动：" + stderr.strip()[-200:])
+    raise AssertionError(f"子进程未打印结果（rc={proc.returncode}）：{stderr[-800:]}")
+
+
+@pytest.fixture(scope="module")
+def driver_ui() -> dict:
+    return _probe_window()
+
+
+def test_driver_tab_sits_before_log_tab(driver_ui: dict) -> None:
+    tabs = driver_ui["tabs"]
+    assert "驱动" in tabs
+    assert tabs.index("驱动") == tabs.index("日志") - 1
+
+
+def test_driver_tab_has_both_action_buttons(driver_ui: dict) -> None:
+    joined = " | ".join(driver_ui["buttons"])
+    assert "① 扫描驱动状态" in joined
+    assert "② 安装/升级驱动" in joined
+
+
+def test_driver_table_has_expected_headers(driver_ui: dict) -> None:
+    assert driver_ui["headers"] == [
+        "主机",
+        "厂商",
+        "OS 键",
+        "已装版本",
+        "目标版本",
+        "动作",
+        "结果",
+        "说明",
+    ]
+
+
+def test_driver_inputs_default_to_drivers_repo_and_editable_vendor(driver_ui: dict) -> None:
+    assert driver_ui["drivers_root"] == "drivers"
+    assert driver_ui["vendor_editable"] is True
+    assert driver_ui["log_readonly"] is True
+
+
+def test_driver_worker_is_exported() -> None:
+    from gui import driver_worker
+
+    assert "DriverWorker" in driver_worker.__all__
+    assert hasattr(driver_worker, "DriverWorker")
+
+
+def test_driver_worker_scan_row_columns_match_table() -> None:
+    """``_driver_plan_row`` 产出的列数与界面表头一致（7 列）——防列序漂移。"""
+    from types import SimpleNamespace
+
+    from gui.driver_worker import _driver_plan_row
+
+    entry = SimpleNamespace(
+        host_id="srv-a",
+        vendor="linkdata",
+        os_key="rocky8",
+        installed_version=None,
+        target_version="1.2.3",
+        action="install",
+        code=None,
+        reason="未安装 → 安装",
+    )
+    row = _driver_plan_row(entry)
+    assert len(row) == 8
+    assert row[0] == "srv-a"
+    assert row[1] == "linkdata"
+    assert row[4] == "1.2.3"

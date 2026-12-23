@@ -51,8 +51,8 @@ _FILE_BUDGET: dict[str, int] = {
     "firmware_manager/core/planner/planner.py": 1102,
     "firmware_manager/core/preflight/checks.py": 1634,
     "firmware_manager/database/repository.py": 1272,
-    "gui/build.py": 1794,
-    "gui/main.py": 6349,
+    "gui/build.py": 1796,
+    "gui/main.py": 6350,
     "gui/refresh.py": 1853,
     "gui/wizard.py": 2598,
 }

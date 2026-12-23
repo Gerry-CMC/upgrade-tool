@@ -468,6 +468,8 @@ _TAB_DEVICES = "设备"
 _TAB_JOBS = "升级 Job"
 _TAB_LOG = "日志"
 _TAB_EXECUTION = "任务执行"
+#: 驱动页签（主机级：产品卡内核驱动的扫描/安装，与固件流程分开）。
+_TAB_DRIVER = "驱动"
 
 #: Job 聚合态（§13.1 ``JobStatus``）→ 中文。与 Task 的两张词表
 #: （:data:`_STATE_LABEL` / :data:`_FSM_STATE_LABEL`）是**不同层级**：

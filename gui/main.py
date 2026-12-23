@@ -190,6 +190,7 @@ from gui.presentation import (  # noqa: F401
     _STATE_LABEL,
     _TAB_DASHBOARD,
     _TAB_DEVICES,
+    _TAB_DRIVER,
     _TAB_EXECUTION,
     _TAB_HOSTS,
     _TAB_JOBS,

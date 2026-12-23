@@ -161,14 +161,15 @@ main img { max-width: 100%; }
 <li><a href="#_2">按钮什么时候可用</a></li>
 </ul>
 </li>
-<li><a href="#5_1">第 5 章 七个页签详解</a><ul>
+<li><a href="#5_1">第 5 章 八个页签详解</a><ul>
 <li><a href="#51">5.1 升级配置（默认页签，主入口）</a></li>
 <li><a href="#52-dashboard">5.2 Dashboard（总览）</a></li>
 <li><a href="#53">5.3 主机</a></li>
 <li><a href="#54">5.4 设备</a></li>
 <li><a href="#55-job">5.5 升级 Job</a></li>
 <li><a href="#56">5.6 任务执行（只读看板）</a></li>
-<li><a href="#57">5.7 日志</a></li>
+<li><a href="#57">5.7 驱动</a></li>
+<li><a href="#58_1">5.8 日志</a></li>
 </ul>
 </li>
 <li><a href="#6_1">第 6 章 对话框与参数详解</a><ul>
@@ -448,7 +449,7 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <h3 id="31">3.1 布局</h3>
 <p>窗口 = <strong>页签 + 内容区 + 底部进度条 + 状态栏</strong>，没有菜单栏（动作按步骤排在主入口里）。</p>
 <pre><code>┌────────────────────────────────────────────────────────────────────────────┐
-│ [升级配置] [Dashboard] [主机] [设备] [升级 Job] [任务执行] [日志] │
+│ [升级配置] [Dashboard] [主机] [设备] [升级 Job] [任务执行] [驱动] [日志] │
 ├────────────────────────────────────────────────────────────────────────────┤
 │ 配置 ✓　主机清单 ✓（12 台）　固件仓库 ✓　产品型号 ✓（2/7 已选） │
 │ [体检] [快速上手] [用户手册] │
@@ -508,8 +509,8 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <tr>
 <td>查看产品型号与固件</td>
 <td><code>Ctrl+L</code></td>
-<td>切页签 1~7</td>
-<td><code>Ctrl+1</code> ~ <code>Ctrl+7</code></td>
+<td>切页签 1~8</td>
+<td><code>Ctrl+1</code> ~ <code>Ctrl+8</code></td>
 </tr>
 <tr>
 <td>关于</td>
@@ -669,7 +670,7 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 </tbody>
 </table>
 <hr />
-<h2 id="5_1">第 5 章 七个页签详解</h2>
+<h2 id="5_1">第 5 章 八个页签详解</h2>
 <h3 id="51">5.1 升级配置（默认页签，主入口）</h3>
 <p>按"三步"组织。顶部是就绪行与 <strong>体检 / 快速上手 / 用户手册</strong>，本页<strong>不设输出框</strong>（结果都在「日志」页）。</p>
 <h4 id="1_2">第 1 步 · 准备主机清单与参数</h4>
@@ -901,7 +902,46 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <li>底部「开始升级 / 导出报告」与「升级 Job」页是<strong>同一个动作</strong>，同开同关；</li>
 <li><strong>AC 掉电等待</strong>：底部显示已等待时长与每段上限。</li>
 </ul>
-<h3 id="57">5.7 日志</h3>
+<h3 id="57">5.7 驱动</h3>
+<p>主机级<strong>产品卡内核驱动</strong>（rpm/deb）的扫描与安装 —— 与固件流程完全分开：</p>
+<ul>
+<li>不建 Job/Task、不写固件库；产物只落 <code>workspace/logs/DRV-*/</code>；</li>
+<li>每台主机、每个厂商一份驱动（主机级，不是设备级）。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>控件</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>驱动仓库</strong></td>
+<td>驱动包仓库根目录（默认 <code>drivers</code>，含 <code>DRIVERS.sha256</code> 索引）</td>
+</tr>
+<tr>
+<td><strong>厂商</strong></td>
+<td>厂商键（小写，如 <code>linkdata</code>）；点「① 扫描驱动状态」后自动填充</td>
+</tr>
+<tr>
+<td><strong>① 扫描驱动状态</strong></td>
+<td>只读探测（OS 键 / 包管理器 / 已装版本 / 启动盘归属）+ 计划，不装不传</td>
+</tr>
+<tr>
+<td><strong>② 安装/升级驱动</strong></td>
+<td>上传包 → 包管理器安装（rpm -Uvh --force --nodeps / dpkg -i）→ 模块版本校验</td>
+</tr>
+</tbody>
+</table>
+<p>表格列：主机 / 厂商 / OS 键 / 已装版本 / 目标版本 / 动作 / 结果 / 说明。</p>
+<p>三条必须知道的规则：</p>
+<ul>
+<li><strong>卡下系统直接阻断</strong>：操作系统所在盘挂在受管卡下（启动盘 BDF ∩ 该厂商卡 PCI 地址）时拒绝安装；</li>
+<li><strong>查不到卡的 PCI 地址就阻断</strong>（<code>BOOT_STATE_UNKNOWN</code>），不允许"查不到卡就当没卡"；</li>
+<li><strong>不自动重启</strong>：装完只回传是否需要重启，重启由现场决定。</li>
+</ul>
+<h3 id="58_1">5.8 日志</h3>
 <p>顶部：当前 Job ID + <strong>打开 Job 目录 / 打开报告目录 / 产物留存说明 / 导出当前视图 / 清空</strong>（清空只清界面显示）。</p>
 <table>
 <thead>

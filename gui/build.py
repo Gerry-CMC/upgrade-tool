@@ -103,6 +103,7 @@ __all__ = ["MainWindow", "launch"]
 # 与 tests/ 下的用例一个都不用改（见 gui/presentation.py 的模块 docstring）。
 # **新增展示逻辑一律写进 gui/presentation.py**，不要再滚回本文件。
 # ---------------------------------------------------------------------- #
+from gui.driver_tab import DriverTab
 from gui.presentation import (  # noqa: F401
     _ACTION_LABEL,
     _CONNECT_ERROR_CODES,
@@ -149,6 +150,7 @@ from gui.presentation import (  # noqa: F401
     _STATE_LABEL,
     _TAB_DASHBOARD,
     _TAB_DEVICES,
+    _TAB_DRIVER,
     _TAB_EXECUTION,
     _TAB_HOSTS,
     _TAB_JOBS,
@@ -305,6 +307,7 @@ class BuildMixin:
         self.tabs.addTab(self._build_devices_tab(), _TAB_DEVICES)
         self.tabs.addTab(self._build_jobs_tab(), _TAB_JOBS)
         self.tabs.addTab(self._build_execution_tab(), _TAB_EXECUTION)
+        self.tabs.addTab(DriverTab(self), _TAB_DRIVER)
         self.tabs.addTab(self._build_log_tab(), _TAB_LOG)
         # 切到「任务执行」页时补一次分栏重算：建界面那一刻该页是隐藏的，
         # splitter 拿不到真实宽度，:meth:`_rebalance_execution_splitter` 会早期 return；
@@ -375,6 +378,7 @@ class BuildMixin:
             (_TAB_DEVICES, "Ctrl+4"),
             (_TAB_JOBS, "Ctrl+5"),
             (_TAB_EXECUTION, "Ctrl+6"),
+            (_TAB_DRIVER, "Ctrl+8"),
             (_TAB_LOG, "Ctrl+7"),
         ):
             actions.append(
