@@ -1,0 +1,418 @@
+# =============================================================================
+# 产品型号配置表（FirmwareManager）
+# =============================================================================
+# 这张表回答两个问题：
+#   1) 现场有哪些已知产品型号（界面上「选择产品型号」的下拉就是它）；
+#   2) 每个型号的固件放在固件仓库的哪个目录（上传固件时自动落到这里）。
+#
+# firmware_dir 是**相对固件仓库根**的路径，固件仓库根 = 含 MANIFESTS.sha256
+# 的那个目录（默认 firmware/）。上传的 .bin 会落到 <仓库根>/<firmware_dir>/<版本>/。
+#
+# 这张表**只由人工编辑本文件维护**，GUI 不提供编辑入口：
+#   - 新增支持的型号：在 products: 下加一行（model / vendor / device_type /
+#     firmware_dir 必填；tool / display_vendor / adapter / pci_ids / upgrade_command 可选）；
+#   - 下线某型号：删掉它那几行；只是**本轮不想管它**则写 enabled: false（见下）。
+# enabled（可选，缺省等于 true）是「长期停用」的一等字段：写 enabled: false 后
+#   本行仍留在表里（目录、工具、PCI 身份都不丢），但产品下拉不再出现它，扫到的设备
+#   也不会被反查成该型号 —— 设备页把它归入「未在册」默认隐藏（勾「显示未登记设备」
+#   可看回来），CLI --product 点名它也只说「不受支持」—— 与一个从未写进表里的键
+#   共用同一句话。界面与命令行都不提"停用"这件事，想知道表里哪一行被停了只能读本文件。
+#   要停用请用这个字段，**不要用 # 把整行注释掉**：本表会被工具整体重写（PCI 回填、
+#   上传固件关联工具），任何一次重写都会把 # 注释行永久抹掉 —— 停用会悄悄失效。
+# display_vendor（可选）是客户可见的厂商展示名，界面（产品下拉 / 型号表 / 扫描设备
+#   的厂商型号列 / 固件目录列里那一段厂商名）都按它洗，真实 vendor 仍留在本行供身份
+#   与匹配，只洗显示、不改内部逻辑，也不改 firmware_dir 的实际落盘路径。三态：
+#   写了中性名＝显示中性名；只写 display_vendor:（留空）＝客户侧不显示厂商名；
+#   整行不写该字段＝照常显示真实厂商名。
+# pci_ids 是该型号的 PCI 身份，可带**子系统**：
+#   - 1000:10e2                  （vendor:device）
+#   - 1000:10e2:1000:4010        （vendor:device:subvendor:subdevice）
+# **同一个 vendor:device 有多个型号时必须写子系统**，否则两张卡只能靠表内
+# 先后决定归属（如 Broadcom 9560-16i 与 9560-8i 都是 1000:10e2）。
+# 子系统值可由「检查固件仓库」自动从 Manifest 的 identity.pci 回填。
+# upgrade_command 是该型号的刷写命令模板（如 ps3cli /c{c_index} download
+# file={remote_fw} ResetNow）：写了它，执行期用它拼 flash 命令；没写则用
+# Adapter 代码里的内置模板。只允许 {c_index} / {remote_fw} / {device_bdf} 三个
+# 占位符（{device_bdf} 供按设备 BDF 寻址的 CLI，如 sxe2cli -d 0000:27:00.0），
+# 且首 token 的可执行名要等于本行 tool（不对得上就当坏行跳过，不猜）。
+# cpld_upgrade_command 是**CPLD 组件**的刷写命令模板（如 ps3cli /c{c_index} download
+# cpld file={remote_fw}）：与 upgrade_command **完全同构** —— 同样人工编辑、同样过
+# 三道自证、同样要求可执行名等于本行 tool；没写则用 Adapter 代码里的 CPLD 内置模板。
+# 它是**独立的一个键**而不是复用 upgrade_command：两个组件刷的是两份不同镜像、
+# 不同子命令，共用一键必然把其中一个刷错（fwtype 选错会把固件刷进 CPLD 区，不可逆）。
+# 工具**不会自动增删本表的行**：删掉某型号的最后一个固件版本，那一行仍然留着
+# （型号仍被支持，只是暂时没有可刷的固件）。
+# 本表按**设备类型分组**（RAID → HBA → NIC → PCIe switch → IB），组间用 ====== 分隔线
+# 划开，行序即分组序。分组只动行块的位置、不改组内相对顺序 —— PCI 同分判定
+# 靠"表内靠前先胜"（见上），组内顺序不可随意打乱。
+# 改完保存即可，下次打开界面生效（上一版会自动备份成 products.yaml.bak）。
+# =============================================================================
+version: 1
+products:
+# ==================================================================
+# ▼ HBA（HBA / IT 直通卡） · 14 个型号
+# ==================================================================
+- model: 9500-16i
+  vendor: broadcom
+  enabled: false
+  device_type: hba
+  firmware_dir: hba/broadcom/9500-16i
+  tool: storcli64
+  upgrade_command: storcli64 /c{c_index} download file={remote_fw} ResetNow noverchk
+  pci_ids:
+  - 1000:00e6
+- model: 9500-8i
+  vendor: broadcom
+  enabled: false
+  device_type: hba
+  firmware_dir: hba/broadcom/9500-8i
+  tool: storcli64
+  upgrade_command: storcli64 /c{c_index} download file={remote_fw} ResetNow noverchk
+  pci_ids:
+  - 1000:00e6:1000:4060
+- model: 2120-16i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2120-16i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a1:1ff2:0a11
+  - 1000:10e2
+- model: 2120-8i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2120-8i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a1:1ff2:0a12
+- model: 2213-16i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2213-16i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a3:1ff2:0a31
+- model: 2230-10i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2230-10i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a22
+- model: 2230-16e
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2230-16e
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a26
+- model: 2230-16i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2230-16i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a23
+- model: 2230-18i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2230-18i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a21
+- model: 2230-8e
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2230-8e
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a27
+- model: 2230-8i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2230-8i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a24
+- model: 2233-16i
+  vendor: Linkdata
+  device_type: hba
+  firmware_dir: hba/Linkdata/2233-16i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:20a2:1ff2:0a28
+- model: 2120-16i
+  vendor: Stars
+  device_type: hba
+  firmware_dir: hba/Stars/2120-16i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:20a1:1eb6:2120
+- model: 2120-8i
+  vendor: Stars
+  device_type: hba
+  firmware_dir: hba/Stars/2120-8i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:20a1:1eb6:2128
+# ==================================================================
+# ▼ IB（InfiniBand 网卡） · 1 个型号
+# ==================================================================
+- model: 400GS1-1380-A
+  vendor: Sugon
+  enabled: false
+  display_vendor: GS
+  device_type: ib
+  firmware_dir: ib/Sugon/400GS1-1380-A
+  tool: shcacli
+  upgrade_command: shcacli upgrade -d shca_{c_index} -i {remote_fw} b -f
+  pci_ids:
+  - 1cb8:11a2:1cb8:1c11
+  notes: 发现枚举走 ibstat（拿 CA 名与固件版本，本身无 BDF）；-d 参数是设备名（shca_0/shca_1…，带下划线），逐台 Serial
+    与型号走 shcacli cmd -d shca_N productinfo；PCI BDF 由 lspci 按 InfiniBand class（0207）反查后写入
+    pci_address（与 ibstat CA 升序配对，数量不等则不挂、退回仅靠 Serial 建身份），从而与 NIC 走同一 PCI 识别/展示链路；刷写仍按设备名
+    -d shca_N
+# ==================================================================
+# ▼ NIC（网卡） · 6 个型号
+# ==================================================================
+- model: 1160-2X
+  vendor: Linkdata
+  device_type: nic
+  firmware_dir: nic/Linkdata/1160-2X
+  tool: sxecli
+  upgrade_command: sxecli /p{c_index} upgrade file={remote_fw}
+  pci_ids:
+  - 1ff2:10a1:1ff2:0c11
+  - 1ff2:10a2:1ff2:0c11
+  - 1ff2:10a3:1ff2:0c11
+- model: 1260-2A
+  vendor: Linkdata
+  device_type: nic
+  firmware_dir: nic/Linkdata/1260-2A
+  tool: sxe2cli
+  upgrade_command: sxe2cli -d {device_bdf} upgrade file={remote_fw} resetnow
+  pci_ids:
+  - 1ff2:10b1:1ff2:0c21
+  - 1ff2:10b2:1ff2:0c21
+- model: 1260C-2X
+  vendor: Linkdata
+  device_type: nic
+  firmware_dir: nic/Linkdata/1260C-2X
+  tool: sxe2cli
+  upgrade_command: sxe2cli -d {device_bdf} upgrade file={remote_fw} resetnow
+  pci_ids:
+  - 1ff2:10b3:1ff2:0c24
+  - 1ff2:10b4:1ff2:0c24
+- model: 1263-2A
+  vendor: Linkdata
+  device_type: nic
+  firmware_dir: nic/Linkdata/1263-2A
+  tool: sxe2cli
+  upgrade_command: sxe2cli -d {device_bdf} upgrade file={remote_fw} resetnow
+  pci_ids:
+  - 1ff2:10b1:1ff2:0c22
+  - 1ff2:10b2:1ff2:0c22
+- model: 1263-4A
+  vendor: Linkdata
+  device_type: nic
+  firmware_dir: nic/Linkdata/1263-4A
+  tool: sxe2cli
+  upgrade_command: sxe2cli -d {device_bdf} upgrade file={remote_fw} resetnow
+  pci_ids:
+  - 1ff2:10b1:1ff2:0c23
+  - 1ff2:10b2:1ff2:0c23
+- model: TL1160-2X
+  vendor: ZKTL
+  enabled: false
+  device_type: nic
+  firmware_dir: nic/ZKTL/TL1160-2X
+  tool: sxecli
+  upgrade_command: sxecli /p{c_index} upgrade file={remote_fw}
+  pci_ids:
+  - 206f:10a1:206f:0c11
+  - 206f:10a2:206f:0c11
+  - 206f:10a3:206f:0c11
+# ==================================================================
+# ▼ RAID（RAID 控制器） · 8 个型号
+# ==================================================================
+- model: 9560-16i
+  vendor: broadcom
+  enabled: false
+  device_type: raid
+  firmware_dir: raid/broadcom/9560-16i
+  tool: storcli64
+  upgrade_command: storcli64 /c{c_index} download file={remote_fw} ResetNow noverchk
+  pci_ids:
+  - 1000:10e2:1000:4000
+- model: 9560-8i
+  vendor: broadcom
+  enabled: false
+  device_type: raid
+  firmware_dir: raid/broadcom/9560-8i
+  tool: storcli64
+  upgrade_command: storcli64 /c{c_index} download file={remote_fw} ResetNow noverchk
+  pci_ids:
+  - 1000:10e2:1000:4010
+- model: 3260-10i 4G
+  vendor: Linkdata
+  device_type: raid
+  firmware_dir: raid/Linkdata/3260-10i
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  aliases:
+  - 3260-10i 4G
+  pci_ids:
+  - 1ff2:30a2:1ff2:0b22
+- model: 3260-16i 8G
+  vendor: Linkdata
+  device_type: raid
+  firmware_dir: raid/Linkdata/3260-16i-8G
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:30a2:1ff2:0b23
+- model: 3260-18i 8G
+  vendor: Linkdata
+  device_type: raid
+  firmware_dir: raid/Linkdata/3260-18i-8G
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:30a2:1ff2:0b21
+- model: 3260-8i 4G
+  vendor: Linkdata
+  device_type: raid
+  firmware_dir: raid/Linkdata/3260-8i-4G
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1ff2:30a2:1ff2:0b24
+- model: TL3260-10i 4G
+  vendor: ZKTL
+  enabled: false
+  device_type: raid
+  firmware_dir: raid/ZKTL/TL3260-10i-4G
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 206f:30a2:206f:0b22
+- model: TL3260-18i 8G
+  vendor: ZKTL
+  enabled: false
+  device_type: raid
+  firmware_dir: raid/ZKTL/TL3260-18i-8G
+  tool: ps3cli
+  upgrade_command: ps3cli /c{c_index} download file={remote_fw} ResetNow
+  cpld_upgrade_command: ps3cli /c{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 206f:30a2:206f:0b21
+# ==================================================================
+# ▼ SWITCH（PCIe switch） · 8 个型号
+# ==================================================================
+- model: C82 PSW 62048
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-62048
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:6002
+- model: C82 PSW 62064
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-62064
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:6003
+- model: C82 PSW 62104
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-62104
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:6004
+- model: C82 PSW 63104
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-63104
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:6011
+- model: C82 PSW 63144
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-63144
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  notes: 厂商表未给 Device ID，待补 pci_ids
+- model: C82 PSW 64048
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-64048
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  notes: 厂商表未给 Device ID，待补 pci_ids
+- model: C82 PSW 64104
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-64104
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:6022
+- model: C82 PSW 64144
+  vendor: Stars
+  enabled: false
+  device_type: switch
+  firmware_dir: switch/Stars/C82-PSW-64144
+  tool: ps3cli
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
+  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  pci_ids:
+  - 1eb6:6021

@@ -1,0 +1,98 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+dist_nuitka/
+.eggs/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# ---- PyInstaller（§26）----
+*.spec
+# 打包配置是**源文件**（构建参数与 hiddenimports 都要评审），必须入库；
+# 上面那条通配是为了挡掉 pyinstaller 在根目录生成的一次性临时 spec。
+!packaging/FirmwareManager.spec
+build_exe/
+# 产物名带版本（FirmwareManager_v0.1.0.exe），用通配挡住所有版本。
+FirmwareManager*.exe
+
+# ---- 运行期产物：不得入库（§12 / §19.1 / §20）----
+/backup/*
+!/backup/.gitkeep
+/logs/*
+!/logs/.gitkeep
+/reports/*
+!/reports/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+
+# ---- 计划文件：plan 是审计凭证，默认不入库，避免误当基线 ----
+/plan.yaml
+/plan.json
+
+# ---- 固件仓库二进制与哈希：体积大且应走制品库，仓库内只留 Manifest 样例 ----
+/firmware/**/*.bin
+/firmware/**/*.fw
+/firmware/**/*.rom
+/firmware/MANIFESTS.sha256
+/firmware/MANIFESTS.sha256.backup
+# 厂商 CLI 可执行（现场从制品库取，与固件二进制同一口径）
+/firmware/tools/
+
+# ---- 凭据与本地清单：严禁入库（§5 / §7）----
+inventory/*.local.yaml
+inventory/known_hosts
+*.pem
+*.key
+.id_rsa*
+secrets.env
+.env
+
+# ---- 现场主机清单：含 root 明文密码，严禁入库（§5 凭据零泄漏）----
+inventory/hosts.yaml
+inventory/hosts.yaml.bak
+
+# ---- 运行期工作区：DB / logs / reports / plan.yaml / 任务备份，工具自动产生 ----
+config/workspace/
+# 工作区实际与 config/ **平级**（见 CLAUDE.md「配置与数据」）；历史Ignore只写了
+# config/workspace/，导致顶层的 workspace/ 漏网——里面的 reports/plan.yaml 含现场真实
+# IP，必须一并挡住，否则会被误当待提交文件（§19.1 凭据/信息零泄漏）。
+/workspace/
+
+# ---- 各类备份残留 ----
+# `*.bak` 只匹配"以 .bak 结尾"的名字；本仓库实际出现过
+# `gui/main.py.bak_20260929_bandwidth`（457 KB 的 main.py 旧副本，2026-09-30 发现），
+# 它躲过了 `*.bak`，于是进了未跟踪列表并被每次代码检索命中。故补 `*.bak*`。
+*.bak
+*.bak*
+!*.bak.md
+
+# ---- 开发期调试残留（隔离区，**不是产品代码**；见 CLAUDE.md「已知注意事项」）----
+# 只忽略、不删除：`_scratch/` 里是开发期一次性探针与回归脚本。
+/_scratch/
+/%BASE%
+/_base_tmp.py
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---- 开发期测试残留：不是产品代码，且体积可观（~130MB）----
+# 由 pytest 的 basetemp / 一次性运行产生；测试套件自足，不依赖它们（CLAUDE.md）。
+.hypothesis/
+.pytest-basetemp-*/
+2026*/
+# AI 助手的本地状态，非仓库内容
+.workbuddy-ai/
+.workbuddy/

@@ -1,0 +1,5399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FirmwareManager 用户手册 — FirmwareManager</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --bg-soft: #f6f8fa;
+  --bg-code: #f3f5f8;
+  --fg: #1f2328;
+  --fg-soft: #59636e;
+  --border: #d8dee4;
+  --accent: #1a6fd4;
+  --accent-soft: #e8f1fd;
+  --warn-bg: #fff8e6;
+  --warn-bd: #f0c36d;
+  --danger-bg: #fdecec;
+  --danger-bd: #e5837f;
+  --ok: #1a7f37;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+               "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; max-width: 1500px; margin: 0 auto; }
+
+/* ---------- 侧边目录 ---------- */
+nav.toc {
+  position: sticky; top: 0; flex: 0 0 300px; height: 100vh;
+  overflow-y: auto; padding: 24px 18px 60px 24px;
+  border-right: 1px solid var(--border); background: var(--bg-soft);
+  font-size: 13px;
+}
+nav.toc .brand {
+  font-size: 15px; font-weight: 700; color: var(--fg);
+  padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+}
+nav.toc .brand span { display: block; font-weight: 400; font-size: 12px; color: var(--fg-soft); margin-top: 4px; }
+nav.toc ul { list-style: none; margin: 0; padding-left: 0; }
+nav.toc > ul > li { margin-top: 10px; }
+nav.toc ul ul { padding-left: 14px; }
+nav.toc ul ul ul { display: none; }
+nav.toc a {
+  color: var(--fg-soft); text-decoration: none; display: block;
+  padding: 2px 6px; border-radius: 4px; line-height: 1.5;
+}
+nav.toc a:hover { background: var(--accent-soft); color: var(--accent); }
+nav.toc > ul > li > a { font-weight: 600; color: var(--fg); }
+
+/* ---------- 正文 ---------- */
+main { flex: 1 1 auto; min-width: 0; padding: 40px 56px 120px; max-width: 1000px; }
+main > h1:first-of-type { margin-top: 0; }
+h1 { font-size: 30px; border-bottom: 2px solid var(--border); padding-bottom: 12px; margin: 56px 0 20px; }
+h2 { font-size: 23px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin: 44px 0 16px; }
+h3 { font-size: 18px; margin: 32px 0 12px; }
+h4 { font-size: 16px; margin: 24px 0 10px; }
+h1, h2, h3, h4 { font-weight: 700; line-height: 1.35; scroll-margin-top: 16px; }
+p { margin: 12px 0; }
+a { color: var(--accent); }
+hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
+
+ul, ol { padding-left: 26px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+
+code {
+  font-family: "JetBrains Mono", Consolas, "Cascadia Mono", Menlo, monospace;
+  font-size: 0.875em; background: var(--bg-code);
+  padding: 2px 5px; border-radius: 4px; border: 1px solid #e3e7ec;
+  word-break: break-word;
+}
+pre {
+  background: var(--bg-code); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px 16px; overflow-x: auto; line-height: 1.6;
+}
+pre code { background: none; border: none; padding: 0; font-size: 13px; white-space: pre; }
+
+blockquote {
+  margin: 16px 0; padding: 12px 18px; border-left: 4px solid var(--accent);
+  background: var(--accent-soft); border-radius: 0 6px 6px 0; color: #17456f;
+}
+blockquote p { margin: 6px 0; }
+
+table {
+  border-collapse: collapse; width: 100%; margin: 18px 0; font-size: 14px;
+  display: block; overflow-x: auto;
+}
+th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: var(--bg-soft); font-weight: 600; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+
+/* 带 ⚠️ / 🚨 / 🛡️ 的引用块高亮为告警色 */
+.warn { border-left-color: var(--warn-bd); background: var(--warn-bg); color: #7a5200; }
+.danger { border-left-color: var(--danger-bd); background: var(--danger-bg); color: #8a1c1c; }
+
+main img { max-width: 100%; }
+.footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--border);
+          color: var(--fg-soft); font-size: 13px; }
+
+@media print {
+  nav.toc { display: none; }
+  main { padding: 0; max-width: none; }
+  pre, table { page-break-inside: avoid; }
+  h1, h2, h3 { page-break-after: avoid; }
+}
+@media (max-width: 900px) {
+  nav.toc { display: none; }
+  main { padding: 24px 18px 80px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc">
+    <div class="brand">FirmwareManager 用户手册<span>固件升级工具</span></div>
+    <ul>
+<li><a href="#0">第 0 章 关于本手册</a><ul>
+<li><a href="#_2">怎么读</a></li>
+<li><a href="#_3">阅读约定</a></li>
+</ul>
+</li>
+<li><a href="#1">第 1 章 先认识它：这是什么工具</a><ul>
+<li><a href="#11">1.1 一句话说明</a></li>
+<li><a href="#12">1.2 它能做什么</a></li>
+<li><a href="#13">1.3 它不能做什么（当前版本边界，很重要）</a></li>
+<li><a href="#14">1.4 三条铁律</a></li>
+<li><a href="#15">1.5 名词速查</a></li>
+<li><a href="#16">1.6 产品型号 / 固件 / 工具：三件事先分清楚</a></li>
+</ul>
+</li>
+<li><a href="#2">第 2 章 安装与准备</a><ul>
+<li><a href="#21">2.1 环境要求</a></li>
+<li><a href="#22">2.2 安装步骤</a></li>
+<li><a href="#23">2.3 要准备哪些东西</a></li>
+<li><a href="#24">2.4 验证安装是否成功</a></li>
+</ul>
+</li>
+<li><a href="#3">第 3 章 四个准备文件</a><ul>
+<li><a href="#31-configsettingsyaml">3.1 统一配置：config/settings.yaml</a></li>
+<li><a href="#32-inventoryhostsyaml">3.2 主机清单：inventory/hosts.yaml</a></li>
+<li><a href="#33-firmware">3.3 固件仓库：firmware/</a></li>
+<li><a href="#34-configproductsyaml">3.4 产品型号配置表：config/products.yaml</a></li>
+</ul>
+</li>
+<li><a href="#4_1">第 4 章 第一次跑通：标准五步</a><ul>
+<li><a href="#0-10">第 0 步：环境自检（10 秒）</a></li>
+<li><a href="#1-scan">第 1 步：发现设备 scan</a></li>
+<li><a href="#2-plan">第 2 步：生成计划 plan</a></li>
+<li><a href="#3-dry-run">第 3 步：空跑演练 --dry-run</a></li>
+<li><a href="#4_2">第 4 步：正式升级</a></li>
+<li><a href="#5">第 5 步：出报告</a></li>
+</ul>
+</li>
+<li><a href="#5_1">第 5 章 七条命令详解</a><ul>
+<li><a href="#50">5.0 所有命令的公共参数</a></li>
+<li><a href="#51-scan">5.1 scan —— 设备发现</a></li>
+<li><a href="#52-distribute">5.2 distribute —— 固件与工具分发（铺料）</a></li>
+<li><a href="#53-plan">5.3 plan —— 生成升级计划</a></li>
+<li><a href="#54-upgrade">5.4 upgrade —— 执行升级</a></li>
+<li><a href="#55-report">5.5 report —— 生成报告</a></li>
+<li><a href="#56-job">5.6 job —— 查询与控制</a></li>
+<li><a href="#57-cleanup">5.7 cleanup —— 清理产物</a></li>
+</ul>
+</li>
+<li><a href="#6-gui">第 6 章 图形界面 GUI</a><ul>
+<li><a href="#61-windows-linux">6.1 启动（Windows / Linux 主控都支持）</a></li>
+<li><a href="#62">6.2 界面总览</a></li>
+<li><a href="#63">6.3 七个页签逐一说明</a></li>
+<li><a href="#64-gui">6.4 一次完整的 GUI 操作</a></li>
+<li><a href="#65">6.5 固件与工具传送（铺料）</a></li>
+<li><a href="#66">6.6 主控工具库（工具放在哪、怎么传上来）</a></li>
+<li><a href="#67">6.7 删掉固件之后会发生什么（自动同步）</a></li>
+<li><a href="#68-gui-cli">6.8 GUI 与 CLI 的分工建议</a></li>
+</ul>
+</li>
+<li><a href="#7-planyaml">第 7 章 读懂 plan.yaml</a><ul>
+<li><a href="#71">7.1 文件整体结构</a></li>
+<li><a href="#72-summary">7.2 summary 指标怎么读</a></li>
+<li><a href="#73-action">7.3 action 的五种取值</a></li>
+<li><a href="#74-plan">7.4 单条 plan 明细的字段</a></li>
+<li><a href="#75-risk_level">7.5 risk_level 三档</a></li>
+<li><a href="#76">7.6 计划文件的可编辑边界</a></li>
+</ul>
+</li>
+<li><a href="#8">第 8 章 状态、错误码与退出码</a><ul>
+<li><a href="#81-task">8.1 Task 的生命周期</a></li>
+<li><a href="#82">8.2 错误码速查表</a></li>
+<li><a href="#83-vs">8.3 硬阻断 vs 软阻断</a></li>
+<li><a href="#84">8.4 退出码</a></li>
+<li><a href="#85-14">8.5 预检项清单（14 项）</a></li>
+</ul>
+</li>
+<li><a href="#9">第 9 章 产物在哪里</a><ul>
+<li><a href="#91">9.1 主控侧目录结构</a></li>
+<li><a href="#92">9.2 目标机侧目录结构</a></li>
+<li><a href="#93">9.3 最该看的三个文件</a></li>
+</ul>
+</li>
+<li><a href="#10">第 10 章 出问题了怎么办</a><ul>
+<li><a href="#101">10.1 通用排查思路</a></li>
+<li><a href="#102">10.2 常见报错对照表</a></li>
+<li><a href="#103">10.3 三种必须人工介入的场景</a></li>
+<li><a href="#104">10.4 主控崩溃后怎么恢复</a></li>
+</ul>
+</li>
+<li><a href="#11_1">第 11 章 生产环境标准作业流程</a><ul>
+<li><a href="#111">11.1 十步流程</a></li>
+<li><a href="#112-canary">11.2 Canary 灰度分批</a></li>
+<li><a href="#113">11.3 上线前检查清单</a></li>
+</ul>
+</li>
+<li><a href="#12_1">第 12 章 安全红线</a><ul>
+<li><a href="#121">12.1 凭据</a></li>
+<li><a href="#122">12.2 不可越过的边界</a></li>
+<li><a href="#123">12.3 三个"永远不要"</a></li>
+</ul>
+</li>
+<li><a href="#13_1">第 13 章 功能逻辑与注意点（逐功能）</a><ul>
+<li><a href="#131">13.1 全景：一次升级到底做了什么</a></li>
+<li><a href="#132-scan-1">13.2 设备发现（scan / 「① 扫描设备」）</a></li>
+<li><a href="#133">13.3 型号识别：不依赖厂商工具</a></li>
+<li><a href="#134">13.4 固件匹配与动作判定</a></li>
+<li><a href="#135-planyaml">13.5 计划（plan.yaml）：唯一依据</a></li>
+<li><a href="#136">13.6 同一张物理卡的多控制器：合并成一条任务</a></li>
+<li><a href="#137-cpld">13.7 组件：固件 / CPLD / 两者同升</a></li>
+<li><a href="#138-ac">13.8 生效方式：热生效 / 重启 / 断电冷启动 / AC 完全掉电</a></li>
+<li><a href="#139">13.9 分发（铺料）：把文件送到目标机</a></li>
+<li><a href="#1310-flash_boundary">13.10 预检与刷写边界（FLASH_BOUNDARY）</a></li>
+<li><a href="#1311">13.11 执行：上传 → 刷写 → 验证</a></li>
+<li><a href="#1312">13.12 报告与「待人工处置」</a></li>
+<li><a href="#1313">13.13 产物、保留与清理</a></li>
+<li><a href="#1314">13.14 断点恢复与残迹闭环</a></li>
+<li><a href="#1315">13.15 并发、耗时与「批量能力预检」</a></li>
+<li><a href="#1316">13.16 安全边界（设计上不允许）</a></li>
+<li><a href="#1317">13.17 已知限制（诚实清单）</a></li>
+</ul>
+</li>
+<li><a href="#a">附录 A 命令速查卡</a></li>
+<li><a href="#b">附录 B 术语表</a></li>
+<li><a href="#c-faq">附录 C 常见问题 FAQ</a></li>
+</ul>
+  </nav>
+  <main>
+
+<blockquote>
+<p>本手册讲怎么用这套工具做批量固件升级。</p>
+<p>适用对象：第一次接触本工具的运维 / 测试 / 交付人员（<strong>不需要会写代码</strong>）</p>
+<p>配套规格书：《最终落地方案.md》（下文简称 PRD）</p>
+</blockquote>
+<hr />
+
+<h2 id="0">第 0 章 关于本手册</h2>
+<h3 id="_2">怎么读</h3>
+<blockquote>
+<p>📌 <strong>今天就要去现场、只想半小时跑通一次？</strong> 先读《快速上手》，它按使用方式分两份：
+只用界面 → 根目录 <code>快速上手_GUI.html</code>（GUI 里点「快速上手」按钮打开的就是它）；
+走命令行 → 根目录 <code>快速上手_CLI.html</code>。读它时遇到 "为什么"，再回到本手册对应小节看细节。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>你的情况</th>
+<th>建议阅读顺序</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>完全没接触过，想先跑起来看看</td>
+<td>第 1 章 → 第 2 章 → 第 3 章 → 第 4 章</td>
+</tr>
+<tr>
+<td>已经能跑通，想查某个参数</td>
+<td>直接看第 5 章 + 附录 A</td>
+</tr>
+<tr>
+<td>只想用图形界面，不碰命令行</td>
+<td>第 2 章 → 第 3 章 → <strong>第 6 章</strong></td>
+</tr>
+<tr>
+<td>出了报错不知道怎么处理</td>
+<td>第 10 章 + 第 8 章</td>
+</tr>
+<tr>
+<td>想搞清「某个功能为什么这样设计、有什么坑」</td>
+<td><strong>第 13 章</strong>（逐功能：输入 → 判据 → 注意点）</td>
+</tr>
+<tr>
+<td>只想看界面操作</td>
+<td><code>快速上手_GUI.html</code>（先跑通）→ <code>docs/GUI用户手册.html</code>（按钮 / 参数 / 注意点）</td>
+</tr>
+<tr>
+<td>只想用命令行 / 接 CI</td>
+<td><code>快速上手_CLI.html</code> + 本手册第 5 章</td>
+</tr>
+<tr>
+<td>准备上生产</td>
+<td>第 11 章 + 第 12 章</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_3">阅读约定</h3>
+<ul>
+<li>文中带 <code>$</code> 的行表示<strong>在终端里输入的命令</strong>（Windows 的 CMD / PowerShell、Linux 的 Bash 都一样）。</li>
+<li>带 <code>&lt;&gt;</code> 的部分是<strong>占位符</strong>，要替换成你自己的值，例如 <code>--hosts &lt;主机ID&gt;</code>。</li>
+<li>⚠️ 标记的内容是<strong>会造成实际损失的操作</strong>，请务必读完再动手。</li>
+<li><code>§x.y</code> 指<strong>本手册</strong>的小节号（如 §6.5 = 第 6 章第 5 节）。</li>
+<li><strong>手册与工具不一致时</strong>：以 <code>fwmanager &lt;命令&gt; --help</code> 的输出为准，并反馈修订。</li>
+<li><strong>与《快速上手》《GUI 用户手册》的分工</strong>：《快速上手》两份是<strong>现场速查</strong>（点哪个按钮、
+  敲哪条命令）；《GUI 用户手册》（<code>docs/GUI用户手册.html</code>）是<strong>界面专用手册</strong>——逐个页签、
+  逐个对话框、逐个参数讲全，只讲图形界面；本手册是<strong>唯一权威</strong>——配置字段、命令行全参数、
+  错误码、SOP、安全红线。说法不一致时<strong>以本手册为准</strong>，并反馈修订。</li>
+</ul>
+<hr />
+<h2 id="1">第 1 章 先认识它：这是什么工具</h2>
+<h3 id="11">1.1 一句话说明</h3>
+<p>FirmwareManager 是一套<strong>给服务器硬件固件做批量升级</strong>的工具。你在一台"主控机"（你自己的电脑或跳板机）上运行它，它会通过 <strong>SSH/SFTP 直接连到被管理的服务器</strong>（目标机），自动完成：</p>
+<blockquote>
+<p>发现硬件 → 匹配固件 → 生成计划 → 预检查 → 备份 → 上传 → 刷写 → 验证 → 出报告</p>
+</blockquote>
+<p>目标机上<strong>不需要安装任何 Agent</strong>（这叫 Agentless 架构），只要能 SSH 登录就行。</p>
+<h3 id="12">1.2 它能做什么</h3>
+<table>
+<thead>
+<tr>
+<th>能力</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>自动发现设备</td>
+<td>SSH 登录目标机，识别 RAID / HBA / NIC / PCIe Switch / IB 卡及其固件版本、健康状态</td>
+</tr>
+<tr>
+<td>自动匹配固件</td>
+<td>按 PCI 身份、板卡 ID、控制器模式等逐级收窄，找到唯一对应的固件包</td>
+</tr>
+<tr>
+<td>自动生成计划</td>
+<td>输出 <code>plan.yaml</code>，明确每张卡"刷不刷、刷到哪个版本"</td>
+</tr>
+<tr>
+<td>安全预检查</td>
+<td>14 项检查（身份 / 固件哈希 / 工具 / 冷启动通道 / 计划一致性 / 设备锁 / 空间…）；硬阻断一律拦下，阵列降级只告警</td>
+</tr>
+<tr>
+<td>升级前备份</td>
+<td>采集硬件现场快照 + 转储当前运行固件，留作现场恢复依据</td>
+</tr>
+<tr>
+<td>双重完整性校验</td>
+<td>固件上传前后都算 SHA256，防止文件被改坏</td>
+</tr>
+<tr>
+<td>结果双重验证</td>
+<td>升级后重新发现硬件，比对真实版本</td>
+</tr>
+<tr>
+<td>完整审计</td>
+<td>每个 Job 出 JSON / CSV / HTML 三份报告 + 全链路日志</td>
+</tr>
+<tr>
+<td>断点恢复</td>
+<td><code>job recover</code>：重读真实版本 + 逐 Task 判定 + 接管陈旧锁（缺省只报告，<code>--apply</code> 才落库）</td>
+</tr>
+<tr>
+<td>组件化升级</td>
+<td>同一张卡可分别刷<strong>固件</strong>与 <strong>CPLD</strong>，也可两者同升（先 CPLD 再固件，最后一次激活）</td>
+</tr>
+<tr>
+<td>断电冷启动</td>
+<td>声明断电冷启动的卡，重启时由主控带外下发一次 <code>chassis power cycle</code>（pyghmi 优先，ipmitool / 被控机 KCS 兜底）</td>
+</tr>
+<tr>
+<td>AC 完全掉电</td>
+<td>声明 AC 完全掉电的卡，平台<strong>不下发任何命令</strong>，等现场拔电再上电</td>
+</tr>
+<tr>
+<td>批量能力预检</td>
+<td>按主控<strong>实测</strong>配置给出「单次并发不要超过 N 台」，并给分批建议</td>
+</tr>
+</tbody>
+</table>
+<h3 id="13">1.3 它<strong>不能</strong>做什么（当前版本边界，很重要）</h3>
+<p>新手最容易在这里走弯路，请务必读完：</p>
+<table>
+<thead>
+<tr>
+<th>做不到</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>❌ 不管 BIOS / BMC 固件</td>
+<td>只做<strong>板卡级</strong>固件：RAID / HBA / NIC / PCIe Switch / IB 卡</td>
+</tr>
+<tr>
+<td>❌ 目标机不能是 Windows</td>
+<td>目标机必须是 Linux</td>
+</tr>
+<tr>
+<td>❌ 目标机不装 Agent</td>
+<td>这是特性不是缺陷，但要求目标机 SSH 可达</td>
+</tr>
+<tr>
+<td>❌ 没有 Web 界面</td>
+<td>只有命令行（CLI）+ 桌面客户端（GUI，Windows / Linux 主控）</td>
+</tr>
+<tr>
+<td>❌ 不刷仓库里没有固件包的卡</td>
+<td>支持哪些型号以 <code>config/products.yaml</code> + 固件仓库为唯一权威；认不出的卡只读发现、不刷写</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>会用 BMC，但只管一件事</strong>：声明「断电冷启动」的卡，平台会经带外下发一次
+<code>chassis power cycle</code>（<code>chassis power status</code> 仍是唯一允许的只读命令）。
+<strong>BMC 固件本身不刷</strong>，也不会替你改 BIOS / 启动项；「AC 完全掉电」更是<strong>只等现场拔电</strong>，
+平台一条命令都不发。</p>
+<p>✅ <strong>同版本 / 低版本一样能刷</strong>：你选了目标版本，工具就照刷 —— 不会因为"设备已经在
+这一版上"或"设备版本比它高"而跳过或拦下。这两种情形会在计划里记一条
+<code>force_override</code>，报告和计划文件都能查到"这一条为什么是重刷 / 降级"。
+想反过来"这台先别动"，把它的动作改成 <code>SKIP</code> 即可（见 §7.3）。</p>
+</blockquote>
+<h3 id="14">1.4 三条铁律</h3>
+<blockquote>
+<p><strong>先发现，再匹配；先规划，再升级；先校验，再执行。</strong></p>
+</blockquote>
+<p>对应到操作上就是：<strong>永远不要跳过 <code>scan</code> 和 <code>plan</code> 直接升级</strong>。</p>
+<p><code>upgrade</code> 命令虽然支持不传计划文件，但那是给自动化脚本用的应急路径；人工操作一律走</p>
+<p><code>scan → plan → upgrade --plan</code>。</p>
+<h3 id="15">1.5 名词速查</h3>
+<table>
+<thead>
+<tr>
+<th>名词</th>
+<th>通俗解释</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Host（主机）</strong></td>
+<td>一台被管理的服务器。用 <code>id</code> 字段标识，比如 <code>srv001</code></td>
+</tr>
+<tr>
+<td><strong>Device（设备）</strong></td>
+<td>主机上的一张卡。用 <code>device_id</code> 标识。同一张卡可能对应多个控制器（如 Linkdata 2230-18i 的 <code>81:00.0</code> / <code>81:00.1</code>），它们会被<strong>合并成一条任务</strong></td>
+</tr>
+<tr>
+<td><strong>BDF / pci_address</strong></td>
+<td>卡的物理位置，形如 <code>0000:3b:00.0</code>。<strong>这是卡的真实身份</strong></td>
+</tr>
+<tr>
+<td><strong>逻辑索引</strong>（<code>c0</code> / <code>p0</code> / <code>psw0</code> / <code>shca0</code>）</td>
+<td>厂商工具给的编号，<strong>只用于显示</strong>。各产品线形态不同（storcli/ps3cli 是 <code>cN</code>、网卡是 <code>pN</code>、PCIe Switch 是 <code>pswN</code>、IB 是 <code>shcaN</code>），插拔卡后会变，绝不能当身份用</td>
+</tr>
+<tr>
+<td><strong>Manifest</strong></td>
+<td>一个固件包的"身份证"文件（<code>manifest.yaml</code>），声明它适用于哪些卡、目标版本是多少</td>
+</tr>
+<tr>
+<td><strong>Firmware Repo（固件仓库）</strong></td>
+<td>存放所有固件包和 Manifest 的目录</td>
+</tr>
+<tr>
+<td><strong>Job（作业）</strong></td>
+<td>一次升级任务的总称。一次 <code>upgrade</code> 命令 = 一个 Job</td>
+</tr>
+<tr>
+<td><strong>Task（子任务）</strong></td>
+<td>Job 里的最小执行单元，<strong>一张物理卡 = 一个 Task</strong>。卡上的多个控制器一起刷、一起验，不会拆成多条</td>
+</tr>
+<tr>
+<td><strong>Plan（计划）</strong></td>
+<td><code>plan.yaml</code>，升级的唯一依据。写明了每张卡要做什么</td>
+</tr>
+<tr>
+<td><strong>Adapter（适配器）</strong></td>
+<td>厂商相关的代码模块。Broadcom 的命令写在 Broadcom Adapter 里</td>
+</tr>
+<tr>
+<td><strong>Preflight（预检查）</strong></td>
+<td>刷写前的体检，任何一项硬性检查不过就拦下</td>
+</tr>
+<tr>
+<td><strong>Workspace（工作区）</strong></td>
+<td>所有产物（日志、备份、报告、数据库）的存放根目录</td>
+</tr>
+</tbody>
+</table>
+<h3 id="16">1.6 产品型号 / 固件 / 工具：三件事先分清楚</h3>
+<p>新手最顺的混淆是把"型号"当成"固件"、把"固件"当成"工具"。这三样存在三个不同的地方，
+GUI 的第 2 步、传送、扫描各自读其中一个，弄混了就会表现为"我明明上传过了，怎么还说不
+支持这个型号"：</p>
+<table>
+<thead>
+<tr>
+<th>名字</th>
+<th>是什么</th>
+<th>存在哪儿</th>
+<th>谁读它</th>
+<th>细节</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>产品型号</strong></td>
+<td>一类卡的"身份证"（如 <code>Broadcom 9560-16i</code>）</td>
+<td><code>config/products.yaml</code></td>
+<td>GUI 第 2 步的下拉、传送时取工具</td>
+<td>§3.4</td>
+</tr>
+<tr>
+<td><strong>固件</strong></td>
+<td>某个<strong>版本</strong>的二进制（<code>.bin</code>）+ 它的说明 <code>manifest.yaml</code></td>
+<td><code>firmware/&lt;类型&gt;/&lt;厂商&gt;/&lt;型号&gt;/&lt;版本&gt;/</code></td>
+<td>匹配、预检、刷写</td>
+<td>§3.3</td>
+</tr>
+<tr>
+<td><strong>工具</strong></td>
+<td>厂商 CLI（<code>storcli64</code> / <code>arcconf</code> / <code>ps3cli</code> …）</td>
+<td><code>firmware/tools/</code>（主控工具库）</td>
+<td>扫描、升级时下发命令；传送时送给目标机</td>
+<td>§6.6</td>
+</tr>
+</tbody>
+</table>
+<p>三者的对应关系（决定了界面上为什么要分三步走）：</p>
+<ul>
+<li><strong>型号 ↔ 固件 是多对多</strong>：一个型号可以有多个已入库版本（GUI 第 2 步「目标版本」
+  下拉里那几个），同一个 <code>firmware_dir</code> 下每个版本一个子目录。</li>
+<li><strong>型号 ↔ 工具 是一对一</strong>：每类卡用它自己的厂商 CLI，写在产品表的 <code>tool</code> 字段里
+  —— 那是"这张卡用哪个 CLI"的<strong>唯一</strong>出处。<strong>一个实现只驱动一个工具</strong>，工具就只可能是
+  产品表声明的那一个（<code>tool</code> + 设备类型决定用哪个实现，见 §6.6 末段）。
+  所以日志里出现的工具名一定能在产品表里查到；反过来说，产品表里查不到的工具名<strong>不该</strong>
+  出现（真出现请反馈）。</li>
+<li><strong>固件 ↔ 工具 没有关系</strong>：它们是两条独立的传送项。只传固件不传工具，扫描会
+  <code>TOOL_MISSING</code>；只传工具不传固件，扫描能出设备但生成计划时匹配不到固件。</li>
+<li>
+<p><strong>产品表里"有这个型号" ≠ 仓库里"有这个型号的固件"</strong>：表可以预置还没有固件的型号，
+  此时能扫出设备、但刷不了（第 2 步的目标版本下拉是空的）。</p>
+</li>
+<li>
+<p><strong>「固件」还分组件</strong>：同一张卡上，<strong>主体固件</strong>与 <strong>CPLD 逻辑</strong>是两份独立镜像、两个独立
+  版本号。仓库里靠 <code>manifest.yaml</code> 的 <code>component</code>（<code>firmware</code> / <code>cpld</code>）区分，界面上靠
+  第 2 步的「升级组件」下拉决定这次刷哪一份（见 §6.2）。两者不能混：CPLD 包按固件入库，
+  就永远不出现在「CPLD 目标版本」列里，升级时还会按固件口径刷 —— 那是<strong>刷错区</strong>。</p>
+</li>
+</ul>
+<blockquote>
+<p>💡 这三样各存一处是<strong>有意的</strong>：同一份事实存两处必然漂移，而漂移的那一侧会静默生效
+（§3.4 末段讲的正是这件事）。</p>
+</blockquote>
+<hr />
+<h2 id="2">第 2 章 安装与准备</h2>
+<h3 id="21">2.1 环境要求</h3>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主控机操作系统</td>
+<td>Windows 10/11 或 Linux（x86_64）—— <strong>两者都支持 CLI 与 GUI</strong></td>
+</tr>
+<tr>
+<td>Python</td>
+<td><strong>3.10 或更高</strong>（推荐 3.11 / 3.13）</td>
+</tr>
+<tr>
+<td>磁盘空间</td>
+<td>至少 5 GB（固件包和备份镜像很占地方）</td>
+</tr>
+<tr>
+<td>网络</td>
+<td>主控机到目标机的 SSH 端口（默认 22）可达</td>
+</tr>
+<tr>
+<td>目标机</td>
+<td>Linux，有 SSH 账号，且该账号能执行厂商工具（通常需要 sudo）</td>
+</tr>
+<tr>
+<td>图形界面（可选）</td>
+<td>Windows：随包即可用。Linux：见下方"Linux 主控跑 GUI"</td>
+</tr>
+</tbody>
+</table>
+<h4 id="linux-gui21">🖥 Linux 主控跑 GUI（2.1 补充）</h4>
+<p>Linux 上 GUI <strong>与 Windows 功能完全一致</strong>（同一套内核、同一套页面），</p>
+<p>只是多了两个系统层面的前提：</p>
+<p><strong>① Qt 运行库</strong>（PySide6 的 wheel 里不含这些系统库，缺了会报</p>
+<p><code>could not load the Qt platform plugin "xcb"</code>）：</p>
+<pre><code class="language-bash"># Debian / Ubuntu
+sudo apt install -y libxcb-cursor0 libxkbcommon-x11-0 libxkbcommon0 libgl1 libegl1 libfontconfig1
+# RHEL / CentOS / Rocky
+sudo dnf install -y libxcb libXcursor libxkbcommon mesa-libGL mesa-libEGL fontconfig
+# 中文字体（界面里的中文否则可能显示为方框）
+sudo apt install -y fonts-noto-cjk        # Debian/Ubuntu
+sudo dnf install -y google-noto-sans-cjk-fonts   # RHEL 系
+</code></pre>
+<p><strong>② 显示环境</strong>：需要有 <code>DISPLAY</code>（X11）或 <code>WAYLAND_DISPLAY</code>（Wayland）。</p>
+<pre><code class="language-bash"># 本机桌面终端里直接启动
+fwmanager-gui
+
+# 远程带图形（服务端需开启 X11Forwarding yes）
+ssh -X user@主控机
+fwmanager-gui
+
+# 命令行里确认当前有没有显示环境
+echo &quot;$DISPLAY $WAYLAND_DISPLAY&quot;
+</code></pre>
+<p>没有显示环境时（纯 SSH 终端、systemd 服务里启动），GUI 会<strong>直接给出处置指引</strong>并退出，</p>
+<p>而不是打印一句 Qt 的 "could not connect to display"。无头自动化可用：</p>
+<pre><code class="language-bash">fwmanager-gui --offscreen        # 强制 QT_QPA_PLATFORM=offscreen
+</code></pre>
+<blockquote>
+<p>💡 图形界面依赖（PySide6）与 Excel 通道依赖（openpyxl）都已在<strong>主依赖</strong>里，</p>
+<p><code>pip install -e .</code> 一次装全，不需要再加任何 extra。</p>
+<p>早期把它们放在 optional-dependencies 里，结果是用户装完点"下载清单模板"才提示缺包 ——</p>
+<p>交付物缺零件等于没交付，<code>[gui]</code> / <code>[excel]</code> 现仅作为兼容空壳保留。</p>
+<p><strong>升级到新版本后必须重装一次依赖</strong>：依赖清单会随版本变化（<code>openpyxl</code> 就从 optional</p>
+<p>extra 挪进过主依赖），旧 venv 不会自己更新。现场实测：venv 里 PySide6 在、openpyxl 不在，</p>
+<p>点"下载清单模板"即报环境不完整。</p>
+<p>若运行环境被破坏（有人手工删包、安装被中断、换了新版本没重装），GUI <strong>启动时就会</strong></p>
+<p>在「升级配置」页报出状态，而不是等用户点到某个按钮才炸 —— 那时用户已经在做别的事，</p>
+<p>很难把"环境坏了"和"这个按钮"联系起来。真缺组件时提示会带出</p>
+<p><strong>当前 Python 的完整路径</strong>与<strong>可直接粘贴的修复命令</strong>（<code>requirements.txt</code> 给的是绝对路径，</p>
+<p>用户不必知道自己在哪个目录）；状态栏同时标出"运行环境不完整"。</p>
+<p>随时可用 <code>python tools/easy.py doctor</code> 的第一项或 GUI 的「体检」复核。</p>
+</blockquote>
+<h3 id="22">2.2 安装步骤</h3>
+<h4 id="_4">方式一：从源码安装（推荐，开发 / 测试环境）</h4>
+<pre><code class="language-bash"># 1) 进入项目目录
+cd /path/to/upgrade_tool0917/FirmwareManager
+
+# 2) 创建虚拟环境（Windows 与 Linux 命令略有不同）
+python -m venv .venv
+
+# 3) 激活虚拟环境
+#    Windows (CMD)：
+.venv\Scripts\activate
+#    Windows (PowerShell)：
+.venv\Scripts\Activate.ps1
+#    Linux / macOS：
+source .venv/bin/activate
+
+# 4) 安装（依赖全部随包交付，装完即可用）
+pip install -e .
+#    离线环境也可：pip install -r requirements.txt
+
+# 5) 验证（含运行环境完整性检查）
+fwmanager --version
+python tools/easy.py doctor
+</code></pre>
+<p>安装完成后你会得到两个命令：</p>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fwmanager</code></td>
+<td>命令行入口</td>
+</tr>
+<tr>
+<td><code>fwmanager-gui</code></td>
+<td>图形界面入口（Windows / Linux 主控均可用，Linux 需 Qt 运行库，见 2.1）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>不想安装也能用</strong>：在项目根目录下执行 <code>python -m firmware_manager.cli.main &lt;子命令&gt;</code></p>
+<p>效果完全一样（可能会打印一行 <code>RuntimeWarning</code>，无害，可忽略）。</p>
+</blockquote>
+<h4 id="windows">方式二：Windows 免安装版（交付现场用）</h4>
+<p>如果你拿到的是打包好的 <code>FirmwareManager_v&lt;版本&gt;.exe</code>（由 PyInstaller 生成，文件名带
+版本号），双击即可，</p>
+<p><strong>不需要装 Python</strong>。它内置了所有依赖。</p>
+<h3 id="23">2.3 要准备哪些东西</h3>
+<p>跑起来之前，你需要准备 <strong>3 个文件 / 目录</strong> + <strong>1 个工作区</strong>：</p>
+<pre><code>你的工作目录/
+├── config/
+│   └── settings.yaml        ← ① 统一配置（超时、并发、阈值）
+├── inventory/
+│   └── hosts.yaml           ← ② 主机清单（要管哪些服务器）
+├── firmware/                ← ③ 固件仓库（有哪些固件包）
+│   ├── MANIFESTS.sha256
+│   └── RAID/Broadcom/...
+└── workspace/               ← ④ 工作区（自动创建，存放产物）
+    ├── backup/
+    ├── logs/
+    ├── reports/
+    └── firmware_manager.db
+</code></pre>
+<p>好消息：项目里已经带了 <strong><code>config/settings.yaml</code> 模板</strong>和 <strong><code>_fixture/</code> 完整示例</strong>，</p>
+<p>你可以直接复制改造。</p>
+<h3 id="24">2.4 验证安装是否成功</h3>
+<pre><code class="language-bash"># 应该打印 7 个命令：cleanup / distribute / job / plan / report / scan / upgrade
+fwmanager --help
+
+# 单独看某个命令怎么用
+fwmanager scan --help
+</code></pre>
+<p>如果 <code>fwmanager --help</code> 能正常打印，说明安装成功。</p>
+<hr />
+<h2 id="3">第 3 章 四个准备文件</h2>
+<blockquote>
+<p>这三个文件写对了，后面基本不会出错。<strong>这一章值得慢慢看。</strong></p>
+</blockquote>
+<h3 id="31-configsettingsyaml">3.1 统一配置：<code>config/settings.yaml</code></h3>
+<p>这个文件<strong>只做覆盖</strong>：所有默认值都写在代码里，所以<strong>全部留空也能跑</strong>。</p>
+<p>建议只打开你确实要改的项。</p>
+<blockquote>
+<p>📍 <strong>默认值到底写在哪个文件里</strong>（这个路径经常被找错）：</p>
+<table>
+<thead>
+<tr>
+<th>文件（相对仓库根）</th>
+<th>里面有什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FirmwareManager/firmware_manager/constants.py</code></td>
+<td>全部<strong>数值</strong>默认值，搜 <code>DEFAULT_</code> 即可</td>
+</tr>
+<tr>
+<td><code>FirmwareManager/firmware_manager/config.py</code></td>
+<td>各字段的取值范围、互斥关系与安全护栏</td>
+</tr>
+</tbody>
+</table>
+<p>也就是说：如果你站在仓库根目录（<code>upgrade_tool0917/</code>）下，它是</p>
+<p><code>FirmwareManager/firmware_manager/constants.py</code>；</p>
+<p>如果你已经 <code>cd</code> 进 <code>FirmwareManager/</code>，那就是 <code>firmware_manager/constants.py</code>。</p>
+<p>不想翻代码的话，本文件（<code>config/settings.yaml</code>）<strong>第 9 节有一张"默认值速查表"</strong>，</p>
+<p>与代码逐一对应。</p>
+<p>⚠️ <strong>不要</strong>把默认值原样抄一遍。那样一旦代码里的默认值改了，你的配置文件就会变成</p>
+<p>一个"静默的旧值"，排查起来非常痛苦。</p>
+</blockquote>
+<h4 id="_5">完整字段说明</h4>
+<p>下面这段把<strong>全部字段</strong>列了出来，注释里写的就是代码里的真实默认值</p>
+<p>（来源：<code>firmware_manager/constants.py</code> 的 <code>DEFAULT_*</code> 与 <code>firmware_manager/config.py</code>）。</p>
+<pre><code class="language-yaml"># ---- 执行并发（§16）----
+execution:
+  max_hosts: 10                 # 同时操作几台主机（默认 10）
+  max_devices_per_host: 1       # 单主机内同时操作几张卡（默认 1，建议别动）
+  keep_going: true              # 同一台机器某张卡失败后，其余卡是否继续（默认 true）
+  distribute_dir: /tmp/fwmanager/dist  # 「固件及工具传送」的目标目录（目标机上的绝对路径）
+  max_upload_attempts: 3        # 单文件上传的尝试次数上限（默认 3；只对链路中断重连重试，1 = 不重试）
+
+# ---- 超时（秒）----
+timeout:
+  poll_interval: 5              # 命令轮询间隔（默认 5）
+  ssh_keepalive: 15             # SSH 保活，0 = 关闭（默认 15）
+  command_timeout: 1800         # 单条远程命令上限（默认 1800 = 30 分钟）
+  discovery_timeout: 60         # 【扫描期】单条命令上限（默认 60；见下方说明）
+  preflight_timeout: 300        # 预检查上限（默认 300）
+  reboot_timeout: 900           # 重启后等待恢复上限（默认 900）
+  ac_power_off_timeout: 3600    # 等现场 AC 拔电上限（默认 3600 = 60 分钟；拔电后等回环仍按 reboot_timeout）
+  overall_task_timeout: 3600    # 单 Task 全链路上限（默认 3600）
+  device_lost_probe_window: 600 # 设备丢失探测窗口（默认 600）
+  device_lost_rescan_interval: 30 # 窗口内的重扫间隔（默认 30）
+
+# ---- 设备级互斥锁（§16.1）----
+lock:
+  root: /run/lock/fwmanager     # 锁建在【目标机】上，不是主控（默认 /run/lock/fwmanager）
+  heartbeat_interval: 30        # 默认 30；ttl 必须大于它
+  ttl: 60                       # 默认 60
+
+# ---- 产物保留（§12）----
+retention:
+  keep_jobs: 20                 # 保留最近 N 个 Job
+  keep_days: 90                 # 保留最近 N 天内有活动的 Job
+  exempt_unclosed_jobs: true    # 有未闭环 Task 的 Job 永不清理（锁死为 true）
+
+# ---- 计划（§11.2）----
+plan:
+  min_match_ratio: 0.9          # 匹配率低于 90% 就告警 + 非零退出
+  default_output: plan.yaml
+
+# ---- 数据库（§23）----
+database:
+  path: firmware_manager.db     # 相对路径锚定在 workspace 根下
+  busy_timeout_ms: 5000
+  journal_mode: WAL             # 并发写的前提，勿改
+
+# ---- 凭据与脱敏（§5 / §19.1）----
+security:
+  extra_redact_patterns: []     # 追加的脱敏正则
+  forceable_error_codes:        # 允许 --force 覆盖的软阻断码（仅这 1 个）
+    - NO_SPACE
+</code></pre>
+<h4 id="4">小白最该关心的 4 个值</h4>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>默认</th>
+<th>什么时候改</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>execution.max_hosts</code></td>
+<td>10</td>
+<td><strong>并发不要超过【批量能力预检】给的上限</strong>（先跑一次，再照它填）；网络带宽小、目标机性能弱时再往下调到 1~~2</td>
+</tr>
+<tr>
+<td><code>execution.max_devices_per_host</code></td>
+<td>1</td>
+<td><strong>建议保持 1</strong>。调大等于放弃故障归因能力</td>
+</tr>
+<tr>
+<td><code>execution.keep_going</code></td>
+<td>true</td>
+<td>希望"一台失败就停下来让我看看"时改为 <code>false</code></td>
+</tr>
+<tr>
+<td><code>plan.min_match_ratio</code></td>
+<td>0.9</td>
+<td>仓库确实只覆盖部分型号时，可调低（但要想清楚为什么）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <code>max_devices_per_host</code> <strong>不建议调大</strong>。</p>
+<p>同一台机器上并发刷多张卡会互相拖垮 IO，且出故障时无法归因。</p>
+</blockquote>
+<h4 id="_6">参数设置对话框</h4>
+<p>第 1 步的 <strong>「参数设置」</strong> 是改这些值的推荐方式（点选式，不用手编 YAML）：</p>
+<ul>
+<li><strong>勾选框 = "这一项我显式改过"</strong>。勾上并保存 = 写进文件；**取消勾选并保存 =</li>
+</ul>
+<p>把这一项恢复成代码默认值<strong>（从文件里去掉那一行）。
+- 左下角 </strong>「恢复默认配置」** 一键把全部参数还原成默认值（取消所有勾选）。</p>
+<p>它只改表单，<strong>点「保存」才真正写回</strong> <code>settings.yaml</code>，原文件会自动备份成 <code>.bak</code>。
+- 没勾的项继续走代码里的默认值，<strong>不会写进文件</strong> —— 这样将来升级工具、</p>
+<p>默认值变了，你的配置也不会变成"静默的旧值"。
+- <strong>带宽不用你填</strong>：估算用的内网带宽取自<strong>自动实测</strong> —— 每次「固件及工具传送」都会
+  顺手记下真实吞吐（记进 <code>&lt;工作区&gt;/bandwidth.json</code>），之后的「批量能力预检」自动用它。
+  只有全新工作区（还没跑过一次传送）才暂按 4 MB/s 保守估，报告里会写明"尚无实测样本"。
+  所以「参数设置」里<strong>没有</strong>「内网带宽」这一项。
+- <strong>「同时刷几台机器」最多能填多少，让工具算</strong>：<strong>就在这个对话框里点【批量能力预检】</strong>
+  —— 它紧跟「同时刷几台机器」那一格。它会按<strong>主控这台
+  电脑</strong>的六项实测能力（CPU 核数 / 可用内存 / 文件句柄 / 磁盘写带宽 / SQLite 提交速率 /
+  网络带宽）算出"单次并发<strong>不要超过</strong> N 台"，并告诉你当前设置合不合适。
+  <strong>它不会拿你当前填的值当依据</strong>（那个值正是拿它去校准的对象），也<strong>没有任何写死的上限</strong>
+  —— 换一台更强的主控，这个数字就跟着变大。报告里的「主控并发上限明细」会把六项逐行摊开，
+  能自己复核、也能一眼看出<strong>是哪一项先把台数卡住的</strong>。
+  ⚠️ 这个 N 是<strong>承受极限</strong>不是"目标值"：<strong>不要超过它</strong>。贴着极限跑并不会更快（整批时间
+  主要由传输窗口决定），现场条件只要比体检时差一点就会过载。本次机器少时它还会直接告诉你
+  "当前设置已够，不用改" —— 机器只有 3 台就别把并发填成 108。
+  （其中磁盘写带宽与 SQLite 提交速率需要往工作区写个临时文件实测，测完即删、结果缓存
+  一小时，所以第二次点会明显更快。）
+- ⚠️ <strong>预检算的是「已保存」的配置</strong>：改完上面那一格要先点「保存」，再点【批量能力预检】，
+  否则它仍按旧值算。快捷键 <code>Ctrl+K</code> 等价于在主界面上直接调它。</p>
+<h3 id="32-inventoryhostsyaml">3.2 主机清单：<code>inventory/hosts.yaml</code></h3>
+<p>这是<strong>最需要仔细写的文件</strong>。它告诉工具：要管哪些服务器、怎么连。</p>
+<h4 id="_7">最小可用示例</h4>
+<pre><code class="language-yaml">hosts:
+  - id: srv001                        # 全局唯一标识，后面所有命令都用它
+    hostname: server01                # 主机名（展示用）—— 可省略，见下
+    address: 172.17.235.32            # IP 或域名（连接用）
+    port: 22
+    username: root
+    enabled: true
+</code></pre>
+<p>真正的最小写法是<strong>四个键</strong>（<code>hostname</code> 可选，不填不报错，展示自动回落到 <code>id</code>）：</p>
+<pre><code class="language-yaml">hosts:
+  - id: srv001
+    address: 172.17.235.32
+    username: root
+    enabled: true
+</code></pre>
+<h4 id="_8">完整字段表</h4>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>✅</td>
+<td><strong>主机唯一身份</strong>。只用字母、数字、下划线、短横线。所有产物目录都用它命名</td>
+</tr>
+<tr>
+<td><code>hostname</code></td>
+<td>➖</td>
+<td>主机名，<strong>可选</strong>，仅展示；<strong>不填不会报错</strong>，界面与报告里会显示 <code>id</code></td>
+</tr>
+<tr>
+<td><code>address</code></td>
+<td>✅</td>
+<td>IP 或域名，<strong>仅用于连接</strong>，不能当身份用</td>
+</tr>
+<tr>
+<td><code>port</code></td>
+<td>➖</td>
+<td>SSH 端口，默认 22</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td>✅</td>
+<td>SSH 账号。生产建议最小权限账号 + 受限 sudo</td>
+</tr>
+<tr>
+<td><code>password</code></td>
+<td>➖</td>
+<td>SSH 密码<strong>明文</strong>。<strong>非必填</strong>，写了会打印一条提醒（见下方凭据方式 C）</td>
+</tr>
+<tr>
+<td><code>private_key</code></td>
+<td>➖</td>
+<td>私钥内容。同上，不建议写在这里</td>
+</tr>
+<tr>
+<td><code>private_key_path</code></td>
+<td>➖</td>
+<td>私钥文件路径（本地权限应为 <code>600</code>）</td>
+</tr>
+<tr>
+<td><code>known_hosts_fingerprint</code></td>
+<td>➖</td>
+<td>主机密钥指纹白名单，形如 <code>SHA256:AAAA...</code></td>
+</tr>
+<tr>
+<td><code>product_hint</code></td>
+<td>➖</td>
+<td>产品提示，<strong>仅辅助</strong>，不能作为唯一匹配依据</td>
+</tr>
+<tr>
+<td><code>enabled</code></td>
+<td>➖</td>
+<td>是否纳管，默认 <code>true</code></td>
+</tr>
+<tr>
+<td><code>bmc_address</code></td>
+<td>➖</td>
+<td>带外管理地址（BMC 的 IP）。声明「断电冷启动」的卡靠它下发一次 <code>chassis power cycle</code>；重启期也用它做存活探测。<strong>不管 BMC 固件本身</strong></td>
+</tr>
+<tr>
+<td><code>bmc_username</code></td>
+<td>➖</td>
+<td>BMC 登录账号（带外下发 / 读电源态时用）</td>
+</tr>
+<tr>
+<td><code>bmc_password</code></td>
+<td>➖</td>
+<td>BMC 口令<strong>明文</strong>（与 SSH <code>password</code> 同一口径：允许但会提醒，<strong>绝不落库</strong>）</td>
+</tr>
+<tr>
+<td><code>bmc_credentials_env</code></td>
+<td>➖</td>
+<td>BMC 口令所在的<strong>环境变量名</strong>（不是口令本身）。与 <code>bmc_password</code> 并存时<strong>它优先</strong>；只填 <code>bmc_address</code> 不给口令也可以（带外 ping 不需要登录）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>项目里自带了一份逐参数注释的模板 <code>inventory/hosts.yaml</code>：</p>
+<p>每个字段都标了 ✅ 必填 / ➖ 可选（含默认值），还给了注释掉的完整示例，直接照着改。</p>
+</blockquote>
+<h4 id="address-bmc_address">📡 两个地址：带内 <code>address</code> 与带外 <code>bmc_address</code></h4>
+<p>这两个地址<strong>各管一件事</strong>，混用会误判：</p>
+<table>
+<thead>
+<tr>
+<th>地址</th>
+<th>通道</th>
+<th>探它能回答</th>
+<th>判定用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>address</code></td>
+<td>带内（OS 的 IP）</td>
+<td>OS 网络栈 / sshd 起来了吗</td>
+<td><strong>主机已回环</strong>，可以重连 SSH</td>
+</tr>
+<tr>
+<td><code>bmc_address</code></td>
+<td>带外（BMC 的 IP）</td>
+<td>机器还带电吗</td>
+<td><strong>机器没死、OS 还在起</strong> → 继续等，绝不判失联；声明「断电冷启动」时也是下发 <code>chassis power cycle</code> 的通道</td>
+</tr>
+</tbody>
+</table>
+<p>重启等待期（<code>WAIT_REBOOT</code>）工具会同时用这两条通道：</p>
+<p>带内 SSH + 带内 ICMP 探 <code>address</code>；带外 ICMP 探 <code>bmc_address</code>，</p>
+<p>再读一次电源态（<strong>只读</strong>）：主控优先用纯 Python 的 <code>pyghmi</code> 建 IPMI 会话；主控没装 pyghmi /
+连不上时退回本机 <code>ipmitool</code>；两者都没有时由被控机本地 KCS 兜底。</p>
+<p>只有"带内外都不通、或 IPMI 明确报电源 off"才判 <code>HOST_UNREACHABLE</code>。</p>
+<blockquote class="warn">
+<p><strong>声明「断电冷启动」时还有两道保障</strong>：</p>
+<ul>
+<li><strong>刷写前预检</strong>：主控带外读得到、<strong>或</strong>被控机有 <code>ipmitool</code>，否则直接阻断
+  <code>COLD_BOOT_CHANNEL_UNAVAILABLE</code> —— 刷前阻断，设备一个字节都没被写；</li>
+<li><strong>下发有界重试</strong>：只对「确定没生效」的失败重发（最多 3 次）。可能已经生效的
+  （命令已上路但回包丢了）<strong>绝不重发</strong> —— 那会把一次冷启动做成两次掉电，
+  改为只读电源态做真相确认，结论写进失败原因供现场判断。</li>
+</ul>
+<p>⚠️ 只探 <code>bmc_address</code> 会把"OS 永远起不来"误判成"已回环"；</p>
+<p>只探 <code>address</code> 会在 OS 启动窗口内把"正在重启"误判成"整机失联"。</p>
+</blockquote>
+<h4 id="_9">🔑 凭据怎么给（四种方式，按推荐度排序）</h4>
+<p>工具<strong>绝不会</strong>把凭据写进日志或报告。推荐用环境变量：</p>
+<pre><code class="language-bash"># 方式 A（推荐）：每台主机一个环境变量，格式 FWMANAGER_&lt;主机ID大写&gt;_PASSWORD
+export FWMANAGER_SRV001_PASSWORD='你的密码'
+
+# 方式 B：所有主机共用一个密码
+export FWMANAGER_SSH_PASSWORD='你的密码'
+
+# 方式 C：使用私钥（所有主机共用）
+export FWMANAGER_SSH_PRIVATE_KEY='-----BEGIN OPENSSH PRIVATE KEY-----...'
+
+# Windows CMD（当前终端生效）
+set FWMANAGER_SRV001_PASSWORD=你的密码
+# Windows PowerShell（当前终端生效）
+$env:FWMANAGER_SRV001_PASSWORD='你的密码'
+# Windows 永久生效（写入用户环境变量，重开终端后生效）
+setx FWMANAGER_SRV001_PASSWORD &quot;你的密码&quot;
+</code></pre>
+<p>清单里则写成：</p>
+<pre><code class="language-yaml">hosts:
+  - id: srv001
+    hostname: server01
+    address: 172.17.235.32
+    username: root
+    enabled: true
+    # 不需要写 password，工具会自动去找 FWMANAGER_SRV001_PASSWORD
+</code></pre>
+<p><strong>方式 D：清单里直接写明文 <code>password</code>（非必填，图省事）</strong></p>
+<pre><code class="language-yaml">hosts:
+  - id: srv001
+    hostname: server01
+    address: 172.17.235.32
+    username: root
+    password: &quot;你的密码&quot;     # ← 非必填。写了不报错，只打印一条提醒
+</code></pre>
+<p>这是<strong>唯一</strong>允许明文写在清单里的凭据字段，适合"现场只有一台跳板机、</p>
+<p>不想配环境变量"的场景。代价与注意事项：</p>
+<ul>
+<li>加载时会打印提醒：请确保该文件权限为 <code>600</code> 且未纳入版本库；</li>
+<li>建议把真实清单另存为 <code>inventory/hosts.local.yaml</code></li>
+</ul>
+<p>（<code>.gitignore</code> 已排除 <code>*.local.yaml</code>），运行时用 <code>-i inventory/hosts.local.yaml</code>；
+- 除 <code>password</code> 之外，<code>passwd</code> / <code>secret</code> / <code>token</code> / <code>api_key</code> /</p>
+<p><code>private_key_content</code> 这些键一旦出现会<strong>直接报错</strong> ——</p>
+<p>它们没有对应的主机字段，写了只是"以为生效了"。</p>
+<h4 id="guiwindows-linux">🖥 图形界面（GUI，Windows / Linux）怎么提供密码</h4>
+<p>GUI 与命令行共用同一份清单、同一套凭据解析逻辑，<strong>没有单独的密码输入框</strong>。</p>
+<p>三种给法（Windows 与 Linux 通用，只有环境变量的写法不同）：</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>怎么做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>清单明文（最快）</td>
+<td>在清单里写 <code>password: "你的密码"</code>，GUI 里选好该清单直接【扫描设备】即可</td>
+</tr>
+<tr>
+<td>环境变量（推荐）</td>
+<td><strong>启动 GUI 之前</strong>先设好变量，GUI 进程会继承：<code>set FWMANAGER_SRV001_PASSWORD=你的密码 &amp;&amp; fwmanager-gui</code></td>
+</tr>
+<tr>
+<td>私钥文件</td>
+<td>清单里写 <code>private_key_path: C:/Users/你/.ssh/id_ed25519</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <code>setx</code> 写的是<strong>用户环境变量</strong>，只对<strong>之后新开的进程</strong>生效：</p>
+<p>已经打开的 GUI 不会感知到，必须关掉 GUI、重开终端再启动。</p>
+</blockquote>
+<p>Linux 主控只需把环境变量那一行换成 shell 写法，其余完全一致：</p>
+<pre><code class="language-bash">export FWMANAGER_SRV001_PASSWORD='你的密码'
+fwmanager-gui
+</code></pre>
+<blockquote class="warn">
+<p>⚠️ 从桌面启动器（<code>.desktop</code>）启动的 GUI <strong>不会</strong>继承终端里 <code>export</code> 的变量。</p>
+<p>要在启动器里用环境变量，请写进 <code>~/.config/environment.d/*.conf</code>（systemd 用户会话），</p>
+<p>或在 <code>.desktop</code> 的 <code>Exec</code> 行加 <code>env FWMANAGER_SRV001_PASSWORD=...</code> 前缀；</p>
+<p>图省事就直接用清单明文（记得存成 <code>hosts.local.yaml</code>，别提交）。</p>
+<p>当前终端临时生效请用 <code>set</code>（CMD）或 <code>$env:...='...'</code>（PowerShell）。</p>
+<p>如果既没有 <code>password</code>、也没有 <code>private_key</code>、也没有对应的环境变量，</p>
+<p>工具会<strong>明确报错</strong> <code>AUTH_FAILED</code> 并列出缺凭据的主机，不会静默失败。</p>
+</blockquote>
+<h4 id="enabled">⚠️ <code>enabled</code> 的真实含义</h4>
+<p><code>enabled</code> 是<strong>纳管开关</strong>，不是"这次选哪几台"。</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>用什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>这台机器长期不归我管了</td>
+<td>清单里 <code>enabled: false</code></td>
+</tr>
+<tr>
+<td>这次只升 3 台，其余下次</td>
+<td>命令行 <code>--hosts srv001,srv002,srv003</code></td>
+</tr>
+</tbody>
+</table>
+<p>两者语义<strong>不能混用</strong>。用 <code>enabled: false</code> 来做"临时范围选择"会导致下次忘记改回来。</p>
+<h4 id="_10">主机密钥校验（安全相关）</h4>
+<p>工具<strong>禁止</strong>自动信任未知主机（不使用 AutoAddPolicy），但**首次连接一台从没连过的机器</p>
+<p>必须能连上** —— 否则现场（绝大多数机器从没被 <code>ssh</code> 连过）会变成"所有主机都报</p>
+<p>SSH 不可达"。三条信任来源，优先级从高到低：</p>
+<ol>
+<li>清单里的 <code>known_hosts_fingerprint: "SHA256:..."</code>（最严：钉死指纹，忽略其余来源）；</li>
+<li>本地信任库 <code>~/.fwmanager/known_hosts</code>（工具自己记的，见下）；</li>
+<li>系统 <code>~/.ssh/known_hosts</code>（你已经用 <code>ssh</code> 连过的机器，不该再被拦一次）。</li>
+</ol>
+<p><strong>首次连接的默认行为（<code>security.host_key_policy: accept_new</code>）</strong>：目标机密钥</p>
+<p><strong>第一次</strong>出现时被记录下来并打一条提醒（<code>ⓘ 首次连接 …已记录主机密钥指纹 SHA256:…</code>），</p>
+<p><strong>从第二次起严格比对</strong> —— 密钥变了直接拒绝连接，不存在"自动覆盖"。</p>
+<p>这不是 AutoAddPolicy：AutoAddPolicy 是<strong>每次都接受任何密钥</strong>，密钥换了也照连。</p>
+<p>要更严（未预先登记指纹的机器一律拒连）就改成：</p>
+<pre><code class="language-yaml">security:
+  host_key_policy: strict     # 未记录的主机一律拒绝
+  known_hosts_path: &quot;&quot;        # 空串 = ~/.fwmanager/known_hosts
+</code></pre>
+<p><strong>目标机重装系统 / 换机器之后</strong>：密钥会变，连接报"主机密钥与已记录的不一致"。</p>
+<p>确认是同一台机器后删掉信任库里那一行即可（<code>ssh-keygen -F &lt;地址&gt; -f ~/.fwmanager/known_hosts</code></p>
+<p>可以查它记了什么）。</p>
+<h3 id="33-firmware">3.3 固件仓库：<code>firmware/</code></h3>
+<blockquote>
+<p>项目里已经带好了一份<strong>可直接跑的示例仓库</strong>（含厂商 A / 厂商 B 的</p>
+<p>RAID / HBA / NIC 各一张卡），并配了一份更细的说明：<code>firmware/README.md</code>。</p>
+</blockquote>
+<h4 id="_11">目录结构（四层：类型 / 厂商 / 型号 / 版本）</h4>
+<pre><code>firmware/
+├── MANIFESTS.sha256                       # 清单完整性总表（必须有）
+├── README.md                              # 结构、命名、字段的完整说明
+├── raid/                                  # 第 1 层：设备类型（全小写）
+│   ├── broadcom/                          # 第 2 层：厂商（全小写）
+│   │   └── 9560-16i/                      # 第 3 层：型号
+│   │       └── 7.20/                      # 第 4 层：版本 = target_version
+│   │           ├── manifest.yaml
+│   │           ├── 9560-16i-7.20.bin      # 目标镜像
+│   └── intel/rs3dc080/7.20/...
+├── hba/
+│   ├── broadcom/9400-8i/20.00.07.00/...
+│   └── intel/rs3wc080/20.00.07.00/...
+└── nic/
+    ├── broadcom/bcm57416/1.39.0/...
+    └── intel/x710/9.50/...
+</code></pre>
+<p><strong>命名规则</strong></p>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>目录名</td>
+<td>全小写、连字符分隔；第 4 层版本号要与 <code>target_version</code> <strong>逐字一致</strong></td>
+</tr>
+<tr>
+<td>固件文件名</td>
+<td><code>&lt;型号&gt;-&lt;版本&gt;.bin</code>，不含空格 / 中文 / 括号</td>
+</tr>
+<tr>
+<td><code>manifest.id</code></td>
+<td>全仓库唯一，建议 <code>&lt;厂商&gt;-&lt;型号&gt;-&lt;版本&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>自带的两家厂商示例卡</strong>（可直接照抄改）</p>
+<table>
+<thead>
+<tr>
+<th>厂商</th>
+<th>RAID</th>
+<th>HBA</th>
+<th>NIC</th>
+<th>示例仓库里的可刷状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A：Broadcom</td>
+<td><code>9560-16i</code></td>
+<td><code>9400-8i</code>（IT 模式）</td>
+<td><code>BCM57416</code></td>
+<td>RAID / HBA ✅（<code>storcli64</code>，已真机验证）；NIC 未登记型号行</td>
+</tr>
+<tr>
+<td>B：Intel</td>
+<td><code>RS3DC080</code></td>
+<td><code>RS3WC080</code>（IT 模式）</td>
+<td><code>X710</code></td>
+<td>无可刷项：RAID / HBA 未登记型号行，NIC 的 <code>nvmupdate64e</code> 命令集已移除</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>"能不能刷"由两件事共同决定</strong>：① 这张卡对应的厂商工具<strong>有没有 Adapter 实现</strong>
+（键是 <code>工具 + 设备类型</code>，见 <code>firmware_manager/adapters/families.py</code>）；
+② 它的型号<strong>在产品表里有没有登记</strong>（<code>config/products.yaml</code>）。
+上表里的"未登记型号行"只是说示例仓库还没写那一行 —— 加一行就能用，不用改代码。
+目前已有实现的工具家族：<code>storcli64</code>（RAID / HBA）、<code>ps3cli</code>（RAID / HBA / Switch）、
+<code>sxecli</code>（NIC）、<code>shcacli</code>（IB）。</p>
+<p>⚠️ <strong>示例里的 <code>.bin</code> 是占位镜像</strong>（内容写着 DO NOT FLASH），</p>
+<p>上线前必须替换成厂商发布的真实固件，并同步更新 <code>manifest.yaml</code> 的 sha256</p>
+<p>与 <code>MANIFESTS.sha256</code>。</p>
+</blockquote>
+<h4 id="_12">路径规则（最容易踩的坑）</h4>
+<p><code>firmware.file</code> 是<strong>相对 <code>manifest.yaml</code> 所在目录</strong>解析的：</p>
+<ul>
+<li>✅ <code>file: 9560-16i-7.20.bin</code>（同目录）、<code>file: images/xxx.bin</code>（子目录）</li>
+<li>❌ 绝对路径、<code>../../6.14/xxx.bin</code> 这类 <code>..</code> 上跳 —— 加载时直接报错（§18 路径穿越防护）</li>
+</ul>
+<h4 id="manifestssha256"><code>MANIFESTS.sha256</code> 是什么</h4>
+<p>它是所有 <code>manifest.yaml</code> 文件的哈希清单。工具加载仓库时会<strong>逐一校验</strong>，</p>
+<p>未登记或哈希不符的 Manifest 会被拒绝加载。这防止了"固件包被人悄悄换掉"。</p>
+<p><strong>任何一次新增 / 修改 / 删除 manifest 之后都要重新生成</strong>。推荐用自带脚本</p>
+<p>（写完清单还会顺带做一次完整性校验，把 Schema 错误和哈希不符一次打出来）：</p>
+<pre><code class="language-bash">cd FirmwareManager
+python scripts/build_manifest_index.py                 # 默认扫 ./firmware
+python scripts/build_manifest_index.py &lt;固件仓库路径&gt;   # 指定仓库
+</code></pre>
+<p>不用脚本也行，但<strong>路径必须相对仓库根、且不带 <code>./</code> 前缀</strong>：</p>
+<pre><code class="language-bash">cd firmware
+# Linux
+find . -name manifest.yaml -type f -printf '%P\n' | xargs sha256sum &gt; MANIFESTS.sha256
+# Windows PowerShell
+Get-ChildItem -Recurse -Filter manifest.yaml | ForEach-Object {
+  $rel = $_.FullName.Substring((Get-Location).Path.Length + 1) -replace '\\','/'
+  &quot;$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $rel&quot;
+} | Set-Content MANIFESTS.sha256
+</code></pre>
+<blockquote class="warn">
+<p>⚠️ 写成 <code>sha256sum ./raid/.../manifest.yaml</code>（带 <code>./</code>）会让工具判定"未登记"，</p>
+<p>症状是<strong>整仓拒绝加载</strong>，而不是某一项失败。</p>
+</blockquote>
+<h4 id="manifestyaml"><code>manifest.yaml</code> 逐字段说明</h4>
+<pre><code class="language-yaml">manifest_version: 1                          # Schema 版本，固定 1
+id: broadcom-9560-16i-2.10.0.6                   # 固件包唯一 ID
+vendor: Broadcom                             # 厂商
+device_type: raid                            # raid / hba / nic / switch / ib
+component: firmware                          # 升级组件：firmware（缺省）/ cpld
+adapter: BroadcomRAIDAdapter                 # 用哪个 Adapter 执行（必须已注册）
+
+# ---- 匹配身份：告诉工具&quot;这个包适用于哪些卡&quot; ----
+identity:
+  pci:
+    - {vendor: &quot;1000&quot;, device: &quot;00E6&quot;, subvendor: &quot;1000&quot;, subdevice: &quot;4010&quot;}
+  board_ids: []
+  psids: []
+  models: [&quot;9560-16i&quot;]
+  controller_modes: [&quot;RAID&quot;]                 # IT 模式必须另写一份 Manifest
+  product_hints: []                          # 仅辅助
+
+target_version: &quot;2.10.0.6&quot;                       # 升到这个版本
+
+# ---- 版本提取：从工具输出里怎么读出当前版本 ----
+version:
+  field: &quot;FW Package&quot;
+  regex: &quot;FW Package\\s+([0-9]+\\.[0-9]+)&quot;
+
+# ---- 目标固件文件（路径相对**本 manifest.yaml 所在目录**）----
+firmware:
+  file: 9560-16i-2.10.0.6.bin                    # 同目录；禁止绝对路径与 .. 上跳
+  sha256: &quot;863a40bd...&quot;                      # 必填，64 位十六进制
+
+# ---- 怎么执行升级 ----
+upgrade:
+  tool: storcli64                            # 厂商工具名
+  min_tool_version: &quot;007.1005&quot;               # 工具最低版本：**仅作记录，不参与判定**
+                                             # 工具只要求存在且可用
+  tool_sha256: &quot;...&quot;                         # 随包下发工具副本时的哈希（可选）
+  params:
+    slot_key: pci_address                    # 用 BDF 定位设备
+
+verify:
+  expected_version: &quot;2.10.0.6&quot;                   # 升级后应该看到的版本
+
+reboot_required: false                       # 是否需要重启激活
+activation: hot_apply                        # 生效方式（可选）：hot_apply / reboot_required
+                                             #   / power_cycle_required（断电冷启动）
+                                             #   / ac_power_cycle_required（AC 完全掉电）
+risk_level: medium                           # 基础风险等级 low / medium / high
+</code></pre>
+<blockquote>
+<p><code>activation</code>（可选）：声明这份固件<strong>怎么才算生效</strong>（<code>hot_apply</code> / <code>reboot_required</code> /
+<code>power_cycle_required</code> / <code>ac_power_cycle_required</code>）。缺省不写按 <code>reboot_required</code> 推导；
+两者矛盾会直接报错。它不驱动"要不要重启"；操作员选「重启」时，<code>power_cycle_required</code>
+由平台带外下发一次 <code>chassis power cycle</code>，而 <code>ac_power_cycle_required</code>
+<strong>平台不下发任何命令</strong>，只提示现场拔掉全部 AC 电源。等待分两条<strong>独立</strong>预算：先按
+<code>ac_power_off_timeout</code>（默认 3600 秒 = 60 分钟）等现场拔电并确认主机<strong>离线</strong>；<strong>确认离线后
+重新起算满额</strong> <code>reboot_timeout</code>（默认 900 秒 = 15 分钟）等回环上电（最坏总时长约 75 分钟）。</p>
+<p><strong>CPLD 包是另一份 manifest</strong>：同一张卡要支持 CPLD，就在 CPLD 的版本目录里再放一份
+<code>manifest.yaml</code>，把 <code>component</code> 写成 <code>cpld</code>、<code>target_version</code> 写 CPLD 的版本（如 <code>V18</code>），
+目录名与 <code>target_version</code> 逐字一致（例：<code>.../3260-10i/cpld-V18/manifest.yaml</code>）。
+匹配只在<strong>同一组件内</strong>判歧义，所以固件包与 CPLD 包可以共存而不互相打成
+<code>AMBIGUOUS_FIRMWARE_MATCH</code>。不写 <code>component</code> 的老包一律按 <code>firmware</code> 处理，<strong>不用改</strong>。</p>
+<p>最简做法：**复制 <code>firmware/</code> 里同类型的示例 manifest（或 <code>_fixture/fwrepo/manifest.yaml</code>），</p>
+<p>改成你的型号、版本、PCI ID 与哈希**，然后跑一次</p>
+<p><code>python scripts/build_manifest_index.py firmware</code> 重新生成 <code>MANIFESTS.sha256</code>。</p>
+<p>完整字段表与"新增一个型号"的 checklist 见 <code>firmware/README.md</code>。</p>
+</blockquote>
+<h3 id="34-configproductsyaml">3.4 产品型号配置表：<code>config/products.yaml</code></h3>
+<p>这是第四个准备文件，<strong>只服务图形界面</strong>，但理解它能让 GUI 的每一步都说得通。</p>
+<p>它回答两个问题：</p>
+<ol>
+<li><strong>现场有哪些已知产品型号</strong> —— GUI 第 2 步「产品型号」多选下拉的选项就是它；</li>
+<li><strong>每个型号的固件放在固件仓库的哪个目录</strong> —— 「导入固件镜像」按这里的</li>
+</ol>
+<p><code>firmware_dir</code> 落盘（相对<strong>固件仓库根</strong>），随后由升级流程分发到被控机；
+3. <strong>每个型号用哪个厂商 CLI</strong>（<code>tool</code>）—— 「固件及工具传送」按它从主控工具库</p>
+<p>（§6.6）里取工具送给目标机，manifest 的 <code>tool:</code> 也写它。<strong>上传 ≠ 关联</strong>：</p>
+<p>把文件放进 <code>tools/</code> 不会自动改这里，用「上传固件」→「导入工具…」才会</p>
+<p>顺手把该型号的 <code>tool</code> 写成上传后的文件名。</p>
+<pre><code class="language-yaml">version: 1
+products:
+  - model: 3260-10i                                  # 产品型号
+    vendor: Linkdata                                 # 厂商
+    device_type: raid                                # raid / hba / nic / switch / ib
+    firmware_dir: raid/Linkdata/3260-10i             # 相对固件仓库根，禁绝对路径与 ..
+    tool: ps3cli                                     # 这张卡用的厂商 CLI（= 主控工具库里的文件名）
+    adapter: LinkdataRAIDAdapter                     # 绑定的 Adapter 类名
+    upgrade_command: &quot;&quot;                              # 可选：固件刷写命令模板（留空 = 用 Adapter 内置）
+    cpld_upgrade_command: &quot;&quot;                         # 可选：CPLD 刷写命令模板（留空 = 用 Adapter 内置）
+    aliases: []                                      # 别名（目标机型号读出来与 model 不一致时用）
+    pci_ids: [&quot;1ff2:30a2&quot;]                           # 这张卡的 PCI 身份，可带子系统（见下）
+    notes: &quot;&quot;
+</code></pre>
+<p><strong>两个可选的命令模板</strong>：<code>upgrade_command</code>（固件）与 <code>cpld_upgrade_command</code>（CPLD）留空都表示
+"用 Adapter 里的内置模板"。要填就得过<strong>同一套三道自证</strong>（可执行名 = 本行 <code>tool</code>、占位符
+只能是 <code>{c_index}</code> / <code>{remote_fw}</code>、必须含 <code>{remote_fw}</code>）；写坏了这<strong>一行会被整行跳过</strong>
+并在体检/日志里点名，不会静默退回内置模板。两者是<strong>独立的键</strong> —— CPLD 与固件刷的是两份
+不同镜像、不同子命令，共用一个键必然把其中一个刷错（<code>fwtype</code> 选错会把固件写进 CPLD 区）。</p>
+<p><strong><code>pci_ids</code> 是干什么的</strong>：它是"用 PCI ID 反查型号"的配置表一侧。</p>
+<p>设备发现时，工具会拿目标机上读到的 <code>vendor:device</code>（以及<strong>子系统 ID</strong>）去查这张表
+（以及固件仓库里各 Manifest 的 <code>identity.pci</code>）来定型号与设备类型 —— 目标机的
+<code>lspci</code> 没有 <code>pci.ids</code> 数据库时（只打得出 <code>Class [0104]: Device [1ff2:30a2]</code>），
+这是<strong>唯一</strong>能认出型号的线索。</p>
+<p><strong>两种写法</strong>（都合法，改这里就够了，其它地方自动同步）：</p>
+<pre><code class="language-yaml">    pci_ids:
+      - 1ff2:30a2                    # vendor:device
+      - 1000:10e2:1000:4010          # vendor:device:subvendor:subdevice（带子系统）
+</code></pre>
+<p><strong>什么时候必须写子系统</strong>：同一个 <code>vendor:device</code> 下有<strong>多个型号</strong>时（同一颗芯片做成
+8i / 16i 等多种板卡，PCI 的 <code>vendor:device</code> 完全一样）。只写前两段的话，两张卡只能靠
+本表内的<strong>先后顺序</strong>决定归属 —— 排在前面的那行会把另一张卡的设备也一起认领走。</p>
+<p>子系统值从现场实测取：<code>lspci -nn</code> 输出里 <code>[1000:10e2] [1000:4010]</code> 的<strong>后一对方括号</strong>，
+或 <code>storcli64 show all</code> 的 <code>SubVendor Id</code> / <code>SubDevice Id</code>。也可以点界面上的
+<strong>「检查固件仓库」</strong>，从固件包 Manifest 的 <code>identity.pci</code> 自动回填。</p>
+<blockquote class="warn">
+<p>⚠️ <strong>填错比不填更糟</strong>：写了子系统的行，在子系统对不上时会被判成"不是这张卡"而
+<strong>直接让位</strong>给同 ID 的另一行。拿不准就先留空，等现场实测后再补。</p>
+</blockquote>
+<p>它的方向是<strong>单向的</strong>：<code>manifest.yaml</code> → <code>products.yaml</code>。同步（打开界面 / 删固件后自动同步）</p>
+<p>时会自动把 Manifest 声明的 PCI ID 补进来。规则是**同一个 <code>vendor:device</code> 只留最精确的</p>
+<p>一条<strong>：Manifest 声明了子系统时，表里原来那条两段式的会被</strong>替换**成四段式（并排留着</p>
+<p>两段式会让它继续当"兜底"命中，把区分能力打回原形）；不同 <code>vendor:device</code> 的 ID 只追加，</p>
+<p>手工补的不会被抹掉。反方向（把表里的值写回 Manifest）会改动已入库固件的元数据并让</p>
+<p><code>MANIFESTS.sha256</code> 失效，等于伪造厂商声明，工具不做这件事。</p>
+<blockquote>
+<p><strong>同一个 <code>vendor:device</code> 覆盖好几款型号时怎么认</strong>（现场实例：Broadcom <code>9560-16i</code> 与
+<code>9560-8i</code> 都登记 <code>1000:10e2</code>）：</p>
+<ul>
+<li><strong>首选补子系统</strong>：给两行（或至少一行）写上各自的 <code>subvendor:subdevice</code>，形如
+  <code>9560-16i → 1000:10e2:1000:4010</code>、<code>9560-8i → 1000:10e2:1000:4020</code>。写完之后工具按
+  <strong>精度择优</strong>认领：子系统对上的那行直接胜出，对不上的行<strong>出局</strong>，不再依赖表内顺序；</li>
+<li>只补一行也管用：另一行留着 <code>1000:10e2</code> 当兜底，现场报的子系统与精确那行不符时，
+  兜底那行接住它 —— 这是<strong>改动最小</strong>的修法；</li>
+<li><strong>没写子系统、现场也读不出子系统</strong>时，仍只能靠表内顺序（PCI 粒度本身的极限，
+  不是配置写错）。此时：</li>
+<li>「设备」页的「厂商型号」列显示的是厂商工具在目标机上读回来的<strong>真实型号</strong>，以它为准；</li>
+<li>计划期会用<strong>与「固件及工具传送」同一份判据</strong>判"这份固件服务得了这台设备吗"：型号对不上时该设备判 <code>NO_MATCH</code>（不排进刷写），「日志」页里逐条写明"设备实际是 X、与所选 Y 对不上"；若一台都对不上，生成计划会<strong>直接报错并停下</strong>（一键升级也到此结束）—— 不会把 16i 的固件刷到 8i 上，也不会走到执行阶段才失败；</li>
+<li>型号写法不同（工具读回 <code>MegaRAID 9560-8i 4GB</code>、表里写 <code>9560-8i</code>）算同一型号，判据容忍这种前后缀差异，不必改表；差异大到认不出时给那行加 <code>aliases</code>。</li>
+</ul>
+</blockquote>
+<p><strong>这张表只由人工编辑本文件维护</strong>：</p>
+<ul>
+<li><strong>新增支持的型号</strong>：在 <code>products:</code> 下加一行 —— <code>model</code> / <code>vendor</code> / <code>device_type</code> /</li>
+</ul>
+<p><code>firmware_dir</code> 必填，<code>tool</code> / <code>adapter</code> / <code>pci_ids</code> 可选（示例见上）；
+- <strong>下线某型号</strong>：删掉它那几行；
+- 改完保存即可，下次打开界面生效。人工编辑不会自动备份，动手前自己复制一份。</p>
+<p>工具<strong>不会自动增删本表的行</strong>：删掉某型号的最后一个固件版本，那一行仍然留着</p>
+<p>（型号仍被支持，只是暂时没有可刷的固件）。出厂时表里可以预置一批"还没有固件"的</p>
+<p>型号 —— 现场只允许针对这张表里的型号上传固件。</p>
+<p>只有两件事仍会自动发生，且都不改"支持哪些型号"这一层：</p>
+<ul>
+<li><strong>首次启动播种</strong>：若这个文件不存在，工具会扫描固件仓库<strong>播种</strong>一份（把已入库的</li>
+</ul>
+<p>型号列进来）。所以出厂交付时<strong>必须带上这个文件</strong>，否则会退化成"仓库里有什么就是什么"；
+- <strong>PCI ID 回填</strong>：把固件 Manifest 声明的 <code>identity.pci</code> 补进对应型号的 <code>pci_ids</code></p>
+<p>（同一个 <code>vendor:device</code> 用更精确的声明替换、不同 ID 只追加不清空，见上文）。</p>
+<p>在 GUI 第 2 步点 <strong>「查看产品型号与固件」</strong> 可以<strong>只读</strong>地看这张表：里面的</p>
+<p><strong>「检查固件仓库」</strong> 会把仓库里已入库的型号反推成产品行、<strong>与表逐行对比</strong>，</p>
+<p>列出「仓库里有、表里没有」的型号（连该补的 <code>firmware_dir</code> 一起打出来）——</p>
+<p>它<strong>只报告、不写盘</strong>，你照着在 <code>products.yaml</code> 里手工补行即可。</p>
+<p><strong>「检查目录」</strong> 可逐行确认"这个目录下已入库几个版本"，用来发现路径写错。</p>
+<blockquote>
+<p>💡 为什么 GUI 不提供编辑入口：这张表是"支持哪些型号"的唯一权威，改错</p>
+<p>（尤其 <code>firmware_dir</code> 多一层少一层）会让固件落到错误目录，而且<strong>不会报错</strong> ——</p>
+<p>症状要到刷写现场才出现。所以编辑只走文本编辑器，改完还能自己 diff。</p>
+</blockquote>
+<p><strong>与固件仓库的分工</strong>：本表只描述"产品型号 → 目录"这一层映射，<strong>不复制 manifest 的内容</strong>。</p>
+<p>版本、PCI ID 仍然只以仓库里的 <code>manifest.yaml</code> 为准 ——</p>
+<p>两处都存同一事实必然漂移，而漂移的那一侧会静默生效。</p>
+<blockquote class="warn">
+<p>⚠️ <strong>CLI 与 GUI 走同一套口径，动作判定完全一致</strong>（CLI 与 GUI 已对齐）：</p>
+<table>
+<thead>
+<tr>
+<th>目标怎么定</th>
+<th>入口</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>用户点名</strong>（产品 + 目标版本）</td>
+<td>GUI 第 2 步；CLI <code>--product</code> + <code>--product-version</code></td>
+<td>现场刷机：明确知道要刷哪一版</td>
+</tr>
+<tr>
+<td>按硬件身份匹配</td>
+<td>CLI <strong>不带</strong> <code>--product</code> 时走 Matcher，命中唯一固件包即为目标</td>
+<td>脚本、CI、批量流水线</td>
+</tr>
+</tbody>
+</table>
+<p>两条路径<strong>共用同一份 Core</strong>：范围收窄（<code>product_scope</code>）、计划条目生成
+（<code>build_selected_entry</code> / <code>build_entry</code>）、按主机拆分发范围（<code>distribution_plan</code>）、
+能力预检（<code>capacity</code>）都是同一份实现 —— 所以"界面里能做的，命令行也能做"。
+CLI 另有 GUI 没有的能力（<code>--force</code> / <code>--dry-run</code> / <code>--hosts</code> / 覆盖率非零退出 / 退出码）。</p>
+<p><strong>两边都不做版本比较</strong>：同版本重刷、把高版本刷回仓库那一版，
+都照刷不误 —— 工具不会替你做"这台已经在目标版本上了，跳过吧"这种决定。
+目标不高于现版本的条目会在计划里写 <code>force_override: user-selected-target</code> 留痕。</p>
+<p>两者<strong>共用同一套 Core 编排</strong>（预检、FLASH_BOUNDARY、计数守恒、</p>
+<p>升级后版本验证完全一致），差别只在"刷谁、刷到哪一版"由谁决定。</p>
+</blockquote>
+<hr />
+<h2 id="4_1">第 4 章 第一次跑通：标准五步</h2>
+<p>假设你已经准备好了前面四个文件（其中 <code>config/products.yaml</code> 只在用 GUI 时需要），现在走一遍完整流程。</p>
+<blockquote>
+<p>📌 <strong>所有命令都在"项目根目录"下执行</strong>（也就是能看到 <code>config/</code> 目录的地方）。</p>
+<p>因为 <code>--settings</code> 的默认值是相对路径 <code>config/settings.yaml</code>。</p>
+</blockquote>
+<h3 id="0-10">第 0 步：环境自检（10 秒）</h3>
+<pre><code class="language-bash"># 1) 工具装好了吗
+fwmanager --help
+
+# 2) 清单能读懂吗（这一步不会连服务器）
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --format json
+</code></pre>
+<h3 id="1-scan">第 1 步：发现设备 <code>scan</code></h3>
+<pre><code class="language-bash">fwmanager scan -i inventory/hosts.yaml
+</code></pre>
+<p>你会看到类似输出：</p>
+<pre><code>HOST                 DEVICE_ID                    PCI(BDF)         c#    TYPE  厂商/型号                        FW               HEALTH
+-----------------------------------------------------------------------------------------------------------------------------------------
+srv001               d-0000_3b_00_0               0000:3b:00.0     c0    raid  Broadcom MegaRAID 9440-8i        6.14             OPTIMAL
+-----------------------------------------------------------------------------------------------------------------------------------------
+hosts=1  devices=1  host_failures=0
+</code></pre>
+<p><strong>怎么读</strong>：<code>DEVICE_ID</code> 是这张卡的唯一身份（由 BDF 派生），后面所有操作都用它；</p>
+<p><code>厂商/型号</code> 是这张卡的<strong>厂商 + 型号</strong>（与界面设备页那一列同源：命中产品型号配置表
+且 PCI 身份对得上时用表里的名字，否则用设备自报的名字）—— 这一列原先打印的是
+Adapter 实现类名（<code>BroadcomRAIDAdapter</code> / <code>PciFallback</code>），对现场没有意义；</p>
+<p><code>FW</code> 是当前固件版本；<code>HEALTH</code> 是健康状态（<code>OPTIMAL</code> 才是健康的）。</p>
+<p>发现结果会<strong>自动存入数据库</strong>，后面的 <code>plan</code> 不用再扫一遍。</p>
+<h3 id="2-plan">第 2 步：生成计划 <code>plan</code></h3>
+<pre><code class="language-bash">fwmanager plan -i inventory/hosts.yaml --firmware firmware -o plan.yaml
+</code></pre>
+<p>输出会逐张卡列出"当前版本 → 目标版本 → 动作"。</p>
+<p><strong>这一步会打印覆盖率告警</strong>，请认真看：</p>
+<ul>
+<li>如果匹配率低于 <code>min_match_ratio</code>（默认 90%），命令会以<strong>退出码 4</strong> 结束并告警。</li>
+</ul>
+<p>这几乎总是意味着"仓库放错了"或"清单里的身份字段缺失"。</p>
+<h3 id="3-dry-run">第 3 步：空跑演练 <code>--dry-run</code></h3>
+<p><strong>强烈建议第一次一定要空跑。</strong> 它只读不写，不会碰硬件：</p>
+<pre><code class="language-bash">fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --dry-run
+</code></pre>
+<p>空跑会跳过"上传 / 刷写 / 重启"，但会走完"计划一致性校验 + 预检查"，</p>
+<p>把该暴露的问题提前暴露出来。</p>
+<h3 id="4_2">第 4 步：正式升级</h3>
+<pre><code class="language-bash">fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --yes
+</code></pre>
+<p>执行过程中可以另开一个窗口看进度：</p>
+<pre><code class="language-bash">fwmanager job show &lt;JOB-ID&gt; --follow
+</code></pre>
+<h3 id="5">第 5 步：出报告</h3>
+<pre><code class="language-bash">fwmanager report --job &lt;JOB-ID&gt;
+</code></pre>
+<p>默认会在 <code>workspace/reports/&lt;JOB-ID&gt;/</code> 下生成三份文件：</p>
+<p><code>summary.json</code>、<code>summary.csv</code>、<code>summary.html</code>。<strong>打开 HTML 那份最直观。</strong></p>
+<hr />
+<h2 id="5_1">第 5 章 七条命令详解</h2>
+<blockquote>
+<p>全部 7 个命令：<code>scan</code>、<code>distribute</code>、<code>plan</code>、<code>upgrade</code>、<code>report</code>、<code>job</code>、<code>cleanup</code></p>
+<p>（<code>fwmanager --help</code> 按字母序列出，与此处按流程排序不同，条数应一致。）</p>
+</blockquote>
+<h3 id="50">5.0 所有命令的公共参数</h3>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--settings FILE</code></td>
+<td>统一配置文件，默认 <code>config/settings.yaml</code></td>
+</tr>
+<tr>
+<td><code>--workspace DIR</code></td>
+<td>产物根目录，默认 <code>&lt;settings 所在目录&gt;/workspace</code></td>
+</tr>
+<tr>
+<td><code>--format [text\|json]</code></td>
+<td>输出格式。<code>json</code> 是给自动化流水线消费的</td>
+</tr>
+<tr>
+<td><code>--hosts ID1,ID2</code></td>
+<td>本次只处理这几台主机</td>
+</tr>
+<tr>
+<td><code>--host-file FILE</code></td>
+<td>从文件读取主机列表（每行一个 ID，<code>#</code> 开头是注释）</td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td><strong>点名口径</strong>：只处理这些产品型号（可多次）；<code>scan</code> / <code>distribute</code> / <code>plan</code> / <code>upgrade</code> 都有。不给＝按硬件身份匹配</td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>为某产品点名目标版本；不给取仓库里最新版</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <code>--hosts</code> 和 <code>--host-file</code> <strong>互斥</strong>，不能同时用。</p>
+<p>如果 <code>--hosts</code> 里写了清单中不存在的 ID，工具会<strong>直接报错</strong>（而不是静默忽略）——</p>
+<p>这是刻意的：批量操作里的静默忽略会让你以为"只刷了 1 台"，实际范围却与预期不符。</p>
+</blockquote>
+<hr />
+<h3 id="51-scan">5.1 <code>scan</code> —— 设备发现</h3>
+<p><strong>用途</strong>：SSH 登录目标机，识别所有硬件并输出标准化设备列表。<strong>只读，绝不写硬件。</strong></p>
+<pre><code class="language-bash">fwmanager scan -i inventory/hosts.yaml
+fwmanager scan -i inventory/hosts.yaml --hosts srv001,srv002
+fwmanager scan -i inventory/hosts.yaml --format json -o scan-result.json
+
+# 按产品收窄（对齐界面「① 扫描设备」：选了型号就只发现那几类卡）
+fwmanager scan -i inventory/hosts.yaml --product broadcom::9500-8i
+
+# ①′：目标机还没装厂商 CLI 时，先把工具铺过去再自动重扫一次
+fwmanager scan -i inventory/hosts.yaml --product broadcom::9500-8i \
+  --firmware firmware --prime-tools
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>✅</td>
+<td>主机清单 YAML</td>
+</tr>
+<tr>
+<td><code>--hosts</code> / <code>--host-file</code></td>
+<td>➖</td>
+<td>限定范围（互斥）</td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td>➖</td>
+<td>按产品型号收窄发现范围（可多次）；<strong>不给＝全量搜索</strong></td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>➖</td>
+<td>配合 <code>--prime-tools</code> 点名要铺的版本；不给取最新版</td>
+</tr>
+<tr>
+<td><code>--firmware DIR</code></td>
+<td>➖</td>
+<td>固件仓库根：给发现层做 PCI→型号反查，也是工具库来源</td>
+</tr>
+<tr>
+<td><code>--prime-tools</code></td>
+<td>➖</td>
+<td>①′：发现「只能只读发现」（缺厂商 CLI）时先铺工具再重扫一次（<strong>只补一次</strong>；需同时给 <code>--product</code> 与 <code>--firmware</code>，缺了会明确提示）</td>
+</tr>
+<tr>
+<td><code>-o, --output FILE</code></td>
+<td>➖</td>
+<td>把发现结果写成 JSON 文件</td>
+</tr>
+<tr>
+<td><code>--format [text\|json]</code></td>
+<td>➖</td>
+<td>默认 <code>text</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>注意事项</strong></p>
+<ul>
+<li>某台机器上<strong>部分</strong> Adapter 失败（比如纯 RAID 机器没有 HBA 工具）不算整体失败，其余类型会继续。</li>
+<li>但<strong>所有</strong>主机都失败时，命令以非零退出码结束，方便 CI 抓"整机连不上"。</li>
+<li>发现结果会自动入库（<code>upsert_host</code> / <code>upsert_devices</code>），供后续 <code>plan</code> 使用。</li>
+</ul>
+<p><strong>扫描为什么可能"很快"，以及它跳过了什么</strong></p>
+<p><code>scan</code> 只做只读探测，正常在秒级完成。为了不把时间花在重复的事情上，它会：</p>
+<ul>
+<li><strong>一次 <code>lspci</code> 预筛</strong>：先看这台机器上实际插着哪几类设备，不在场的类型整族不再构造。
+  于是"选了 3 个产品型号、机器上只有其中一类卡"时，另外那几类的探测被整族跳过。
+  ⚠️ 这是<strong>刻意的</strong>：机器上确实没有那类卡时去探它的厂商工具纯属白花往返。
+  万一某张卡连 PCI 类别码都认不出来（极罕见），把它的 PCI ID 登记进
+  <code>config/products.yaml</code> 或固件 Manifest，它就会重新入列。</li>
+<li><strong>工具只问一遍</strong>：一次扫描里每个厂商 CLI 的存在性只探一次（<code>storcli64</code> 被 RAID 与
+  HBA 共用、<code>ps3cli</code> 被 RAID/HBA/Switch 共用），且<strong>一次命令问完全部工具</strong>。</li>
+<li><strong>并发探测</strong>：同一台机器上的多个 Adapter 并发跑，墙钟 ≈ 最慢的那一个，而不是求和。</li>
+<li><strong>不可达主机快速跳过</strong>：批次开跑前先做一轮 TCP 端口探测（2 秒上限），
+  端口压根不通的主机直接标"不可达"，不再各等一次 15 秒的建连超时。</li>
+<li><strong>扫描期单条命令上限是 <code>timeout.discovery_timeout</code>（默认 60 秒），不是 <code>command_timeout</code></strong>。
+  后者默认 1800 秒是给<strong>刷写</strong>留的量级（RAID 刷写本身可能十几分钟）；只读的扫描命令
+  共用它的话，某个厂商 CLI 一旦挂住，<strong>整次扫描会干等 30 分钟且不报错</strong>。</li>
+</ul>
+<hr />
+<h3 id="52-distribute">5.2 <code>distribute</code> —— 固件与工具分发（铺料）</h3>
+<p><strong>用途</strong>：把固件镜像与厂商 CLI <strong>传输</strong>到目标机的指定目录。只拷文件，
+<strong>一个字节都不写设备</strong> —— 没有预检、没有 FLASH_BOUNDARY。
+GUI 里对应的按钮是「固件及工具传送」（§6.5），两者共用同一份实现。</p>
+<pre><code class="language-bash"># 只看看要送什么、送到哪（不做任何传输）——第一次用先跑这条
+fwmanager distribute -i inventory/hosts.yaml \
+  --firmware firmware --remote-dir /opt/fwmanager/dist --dry-run
+
+# 真送：仓库里全部已入库固件 + 指定工具
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware \
+  --tool /opt/tools/storcli64 --tool /opt/tools/arcconf \
+  --remote-dir /opt/fwmanager/dist
+
+# 只送工具（目标机没装厂商 CLI 的场合）
+fwmanager distribute -i inventory/hosts.yaml --tool /opt/tools/ps3cli
+
+# 只送某几个固件包（按 manifest id 点名）
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware \
+  --manifest-id linkdata-3260-10i-2.10.0.6
+
+# 按产品点名（对齐界面「③ 固件及工具传送」）：只送给「机上有这款卡」的主机，
+# 工具自动从主控工具库 &lt;固件仓库&gt;/tools/ 取
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware \
+  --product broadcom::9500-8i --product-version broadcom::9500-8i=1.2.0
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>✅</td>
+<td>主机清单 YAML</td>
+</tr>
+<tr>
+<td><code>--firmware DIR</code></td>
+<td>➖</td>
+<td>固件仓库根（含 <code>MANIFESTS.sha256</code>）；给了它才会分发镜像</td>
+</tr>
+<tr>
+<td><code>--manifest-id ID</code></td>
+<td>➖</td>
+<td>只分发这些 manifest id（可重复）；<strong>不传＝仓库里全部已入库固件</strong></td>
+</tr>
+<tr>
+<td><code>--tool FILE</code></td>
+<td>➖</td>
+<td>额外分发的厂商工具（可重复），如 <code>/opt/tools/storcli64</code>；<strong>必须是本地已存在的文件</strong>。用 <code>--product</code> 时<strong>不必给</strong>（自动从主控工具库取）</td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td>➖</td>
+<td>按产品点名（可多次）。给了它才<strong>按主机分范围</strong>：只送「机上有这款卡」的主机</td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>➖</td>
+<td>点名目标版本；不给取该产品在仓库里的最新版</td>
+</tr>
+<tr>
+<td><code>--no-library-tools</code></td>
+<td>➖</td>
+<td>不从主控工具库自动取工具（只发 <code>--tool</code> 显式给出的那些）</td>
+</tr>
+<tr>
+<td><code>--remote-dir DIR</code></td>
+<td>➖</td>
+<td>目标机目录，<strong>绝对路径</strong>；默认取 <code>execution.distribute_dir</code>（出厂 <code>/tmp/fwmanager/dist</code>）</td>
+</tr>
+<tr>
+<td><code>--hosts</code> / <code>--host-file</code></td>
+<td>➖</td>
+<td>限定主机范围（互斥，见 §5.0）</td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>➖</td>
+<td>只列文件与主机，不做任何传输</td>
+</tr>
+<tr>
+<td><code>--format [text\|json]</code></td>
+<td>➖</td>
+<td><code>json</code> 输出逐主机的 uploaded / skipped / errors</td>
+</tr>
+</tbody>
+</table>
+<p><strong>退出码</strong>：<code>0</code> 全部主机成功；<code>1</code> 有主机失败；<code>2</code> 参数误用（例如 <code>--remote-dir</code> 不是绝对路径）。</p>
+<p><strong>注意事项</strong></p>
+<ul>
+<li><code>--firmware</code> 与 <code>--tool</code> <strong>一个都不给</strong>会直接报错（"没有要分发的文件"）；
+  <code>--manifest-id</code> 写了仓库里没有的 id 也会<strong>点名报错</strong>，不会静默少传。</li>
+<li><strong>已存在且哈希一致的文件会被跳过</strong>，重复执行不重复传几百 MB。</li>
+<li><strong>每台主机全有或全无</strong>：同一台机器上任一个文件失败就中止该主机剩余传输
+  （半套工具比没有工具更难排查），但<strong>不影响其他主机</strong>。</li>
+<li><strong>传到一半断链会自动重连重试</strong>（<code>execution.max_upload_attempts</code>，默认 3 次尝试）：
+  先重连（原地重试必然再失败），重连后<strong>先核对远端哈希</strong> —— 字节其实已经落地就直接
+  算成功，不再重传。权限不足 / 磁盘满 / 路径不存在 / 远端哈希不符<strong>一律不重试</strong>。
+  失败信息会写清「已传多少 / 重试了几次」，并删掉或点名本次写了一半的残留文件。</li>
+<li>传送<strong>不进状态机</strong>、不建 Job / Task，因此 <code>Ctrl+C</code> 取消可以立即生效。</li>
+<li><code>--remote-dir</code> 只允许字母、数字、<code>. _ - /</code>。若目标机 <code>/tmp</code> 挂成了 <code>noexec</code>，
+  把它改到 <code>/opt/fwmanager/dist</code> 这类可执行路径（否则工具送过去了也用不了，见 §6.5 末节）。</li>
+</ul>
+<blockquote>
+<p>💡 传送<strong>不需要</strong>先 <code>scan</code>，也<strong>不要求</strong>你选过产品型号 —— CLI 侧要送什么是你在这条
+命令里直接给定的（GUI 侧才按第 2 步的选择推导，见 §6.5）。</p>
+</blockquote>
+<hr />
+<h3 id="53-plan">5.3 <code>plan</code> —— 生成升级计划</h3>
+<p><strong>用途</strong>：对每张卡做固件匹配（按硬件身份找唯一固件包），输出 <code>plan.yaml</code>。</p>
+<pre><code class="language-bash"># 最常用：全量生成
+fwmanager plan -i inventory/hosts.yaml --firmware firmware -o plan.yaml
+
+# 只要升级 RAID 和 HBA，排除某个控制器
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --include device_type=raid,hba --exclude controller=c2
+
+# 只处理指定主机
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --hosts srv001
+
+# 点名产品 + 目标版本（对齐界面第 2 步），并逐产品决定是否重启
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --product broadcom::9500-8i --product-version broadcom::9500-8i=1.2.0 \
+  --reboot-for broadcom::9500-8i=yes
+
+# 组件：只升 CPLD / 两者同升（顺序固定：先 CPLD 再固件）
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --component cpld \
+  --product linkdata::3260-10i --product-version linkdata::3260-10i=cpld-V18
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --component both \
+  --product linkdata::3260-10i \
+  --product-version linkdata::3260-10i=2.10.0.6 \
+  --product-version-cpld linkdata::3260-10i=cpld-V18
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>✅</td>
+<td>主机清单</td>
+</tr>
+<tr>
+<td><code>--firmware DIRECTORY</code></td>
+<td>✅</td>
+<td>固件仓库根目录（必须含 <code>MANIFESTS.sha256</code>）</td>
+</tr>
+<tr>
+<td><code>-o, --plan FILE</code></td>
+<td>➖</td>
+<td>计划文件输出路径，默认 <code>plan.yaml</code></td>
+</tr>
+<tr>
+<td><code>--include KEY=VAL[,VAL]</code></td>
+<td>➖</td>
+<td>入选过滤，可写多次</td>
+</tr>
+<tr>
+<td><code>--exclude KEY=VAL[,VAL]</code></td>
+<td>➖</td>
+<td>排除过滤，可写多次，<strong>优先级高于 include</strong></td>
+</tr>
+<tr>
+<td><code>--component [firmware\|cpld\|both]</code></td>
+<td>➖</td>
+<td>刷哪个组件：<code>firmware</code>（缺省）/ <code>cpld</code> / <code>both</code>（先 CPLD 再固件，最后一次掉电冷启动激活）。单选时 <code>--product-version</code> 指向该组件自己的包目录</td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td>➖</td>
+<td>点名产品（可多次）。给了它就<strong>只规划属于这些产品的设备</strong>、目标取点名版本；不给则走 Matcher 按硬件身份匹配</td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>➖</td>
+<td>为某产品点名目标版本；不给取最新版。<code>--component both</code> 时它仍指<strong>固件</strong>版本</td>
+</tr>
+<tr>
+<td><code>--product-version-cpld KEY=VER</code></td>
+<td>➖</td>
+<td><code>both</code> 时 CPLD 的目标版本；<strong>缺了就报错，不替现场猜</strong></td>
+</tr>
+<tr>
+<td><code>--reboot-for KEY=yes\|no</code></td>
+<td>➖</td>
+<td><strong>逐产品</strong>选择「机器是否重启」；未指定的按 <code>--reboot/--no-reboot</code> 处理</td>
+</tr>
+<tr>
+<td><code>--hosts</code> / <code>--host-file</code></td>
+<td>➖</td>
+<td>主机级范围</td>
+</tr>
+<tr>
+<td><code>--reboot</code> / <code>--no-reboot</code></td>
+<td>➖</td>
+<td>升级完成后是否重启主机以激活新固件（<strong>每台机器各自独立重启</strong>：本机一刷完就重启，不等别的机器）；缺省 <code>--no-reboot</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong><code>--reboot</code> 是执行期唯一的重启口径</strong>，它写进每条计划条目的 <code>reboot_after_upgrade</code>。</p>
+<p>CLI 没有 GUI 那张"逐产品选机器是否重启"的表格，所以必须在这里显式给出；</p>
+<p>缺省不重启（固件 Manifest 里的 <code>reboot_required</code> 只用于风险分级，<strong>不驱动执行</strong>）。</p>
+<p>需要重启激活的固件忘了加 <code>--reboot</code>，症状是"刷完了、版本却没变"。</p>
+<p>ⓘ CLI 只有一个全局开关，所有条目同值，因此<strong>不会</strong>触发机器级裁决。但执行期
+（<code>upgrade --plan</code>）仍会对<strong>手工编辑过</strong>的计划文件再判一次：同一台机器上只要有
+一条 <code>reboot_after_upgrade: false</code>，该机<strong>整机都不重启</strong>（见 §6.5 第二条）。</p>
+</blockquote>
+<p><strong><code>--include</code> / <code>--exclude</code> 支持的 KEY</strong></p>
+<table>
+<thead>
+<tr>
+<th>KEY</th>
+<th>例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host</code></td>
+<td><code>host=srv001,srv002</code></td>
+</tr>
+<tr>
+<td><code>device_type</code></td>
+<td><code>device_type=raid,hba</code></td>
+</tr>
+<tr>
+<td><code>vendor</code></td>
+<td><code>vendor=broadcom</code></td>
+</tr>
+<tr>
+<td><code>model</code></td>
+<td><code>model=9560-16i</code></td>
+</tr>
+<tr>
+<td><code>controller</code></td>
+<td><code>controller=c0,c1</code></td>
+</tr>
+<tr>
+<td><code>pci_address</code></td>
+<td><code>pci_address=0000:3b:00.0</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>💡 <code>controller</code>（<code>c0</code> / <code>p0</code> / <code>psw0</code> / <code>shca0</code>，也可只写数字 <code>0</code>）只是<strong>便捷别名</strong>。
+<code>plan</code> 阶段会自动把它展开成 <code>pci_address</code> 固化进计划文件，因为逻辑索引会随插拔漂移，而 BDF 不会。</p>
+</blockquote>
+<p><strong>退出码</strong></p>
+<table>
+<thead>
+<tr>
+<th>码</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>正常</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>匹配率低于阈值（<code>plan.min_match_ratio</code>）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h3 id="54-upgrade">5.4 <code>upgrade</code> —— 执行升级</h3>
+<p><strong>用途</strong>：按计划刷写固件。这是<strong>唯一会真正改动硬件</strong>的命令。</p>
+<pre><code class="language-bash"># ✅ 推荐：计划驱动
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware
+
+# 空跑演练（不碰硬件）
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --dry-run
+
+# 跳过通用二次确认
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --yes
+
+# 覆盖软阻断（必须同时给 --reason）
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware \
+  --force NO_SPACE --reason &quot;客户已批准在维护窗口内执行&quot;
+
+# 某张卡失败后，同一台机器后续卡不再继续
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --fail-fast
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--plan FILE</code></td>
+<td>指定计划文件执行（<strong>推荐</strong>）</td>
+</tr>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>主机清单。<strong>即使传了 <code>--plan</code> 也必填</strong>（计划里不含连接信息）</td>
+</tr>
+<tr>
+<td><code>--firmware DIRECTORY</code></td>
+<td>固件仓库。<strong>即使传了 <code>--plan</code> 也必填</strong>（计划只记内容指纹，不记路径）</td>
+</tr>
+<tr>
+<td><code>--include</code> / <code>--exclude</code></td>
+<td><strong>仅在不传 <code>--plan</code> 时生效</strong>（计划即依据）</td>
+</tr>
+<tr>
+<td><code>--product</code> / <code>--product-version</code> / <code>--reboot-for</code></td>
+<td><strong>仅在不传 <code>--plan</code> 时生效</strong>：按产品点名目标版本与重启选择</td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>只读演练，跳过上传 / 刷写 / 重启，但仍校验 Manifest</td>
+</tr>
+<tr>
+<td><code>--force CODE[,CODE]</code></td>
+<td>仅能覆盖<strong>软阻断</strong>错误码，且必须搭配 <code>--reason</code></td>
+</tr>
+<tr>
+<td><code>--reason TEXT</code></td>
+<td>覆盖原因，写入 Job 记录与设备日志</td>
+</tr>
+<tr>
+<td><code>--confirm-reboot TASK_ID</code></td>
+<td>已废弃：高风险设备改为执行前一次整体确认，仅为兼容旧脚本保留</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>跳过执行前的一次性确认（含高风险设备的整体确认）</td>
+</tr>
+<tr>
+<td><code>--reboot</code> / <code>--no-reboot</code></td>
+<td>升级完成后是否重启主机（<strong>每台机器各自独立重启</strong>）；<strong>仅在不传 <code>--plan</code> 时生效</strong>，缺省 <code>--no-reboot</code></td>
+</tr>
+<tr>
+<td><code>--keep-going</code> / <code>--fail-fast</code></td>
+<td>同主机后续 Task 是否继续，默认 <code>keep-going</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>重启与否只看计划条目</strong>。传了 <code>--plan</code> 时以计划文件里的 <code>reboot_after_upgrade</code></p>
+<p>为准（<code>plan --reboot</code> 写进去的），命令行再给 <code>--reboot</code> 也不会覆盖它 ——</p>
+<p>计划即依据。没传 <code>--plan</code>（临时范围计划）时才用 <code>--reboot</code> 盖章。</p>
+</blockquote>
+<p><strong>关于 <code>--force</code>（重要）</strong></p>
+<p>只有 <strong>2 个软阻断错误码</strong>在名单里，其中当前版本真正会触发的只有 1 个：</p>
+<table>
+<thead>
+<tr>
+<th>可覆盖的错误码</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NO_SPACE</code></td>
+<td>磁盘空间不足（当前唯一会触发的软阻断）</td>
+</tr>
+<tr>
+<td><code>ROLLBACK_NO_ARTIFACT</code></td>
+<td>保留字段：回滚功能未启用，不会产生该码</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong><code>ARRAY_DEGRADED</code> 不再阻断</strong>（用户口径"允许降级操作"）：阵列降级 / 重建中
+只记一条告警，刷写照常进行 —— 因此它既不需要、也不接受 <code>--force</code>。</p>
+</blockquote>
+<p>其余所有错误码都是<strong>硬阻断，任何参数下都不可覆盖</strong>（身份不符、多命中歧义、计划过期、</p>
+<p>工具缺失、权限不足、锁被占用……）。试图覆盖硬阻断会直接报参数错误。</p>
+<p><strong>执行前会发生什么（顺序很重要）</strong></p>
+<ol>
+<li><strong>一次性确认</strong>：真实执行前会弹出一个确认（CLI 为 <code>click.confirm</code>，GUI 为对话框），</li>
+</ol>
+<p>列明待刷写台数与<strong>高风险设备台数</strong>。确认后整批放行，</p>
+<p><strong>执行中不再逐台弹窗征询</strong> —— 批量升级不应被逐台确认打断；</p>
+<p>命中重启风险因子的设备仍会升 <code>high</code> 并在报告中高亮，供事后重点检查。
+2. <strong>计划一致性硬校验</strong>：重新发现硬件，逐 Task 比对 <code>device_id</code>、<code>pci_address</code>、</p>
+<p><code>serial</code>、<code>firmware_sha256</code>。任一项不符 → 该 Task 置 <code>STALE_PLAN</code> 并阻断。（<strong>不再比对 <code>current_version</code></strong> —— 见下方排障表 <code>STALE_PLAN</code> 行）
+3. <strong>预检查</strong>：14 项检查（清单见 §8.5），硬阻断失败直接 <code>BLOCKED</code>；阵列降级只记告警。
+4. <strong>备份</strong>：采集现场快照、转储当前运行固件。
+5. <strong>上传</strong>：SFTP 上传固件 + 工具副本，<strong>上传后校验远端哈希</strong>。
+6. <strong>刷写</strong>：下发 flash 命令，<strong>下发前再算一次哈希</strong>（防 TOCTOU）。
+7. <strong>验证</strong>：重新发现硬件，比对版本。
+8. <strong>失败即收尾</strong>：刷写或验证未通过时，平台<strong>不会</strong>再动设备，直接判 <code>FAILED</code>，</p>
+<p>把决定权交回人工。任务上记录的<strong>错误码与失败原因就是升级本身的</strong>（例如</p>
+<p><code>VERIFY_VERSION_MISMATCH</code>）—— 错误码是排障入口，必须指向真因。</p>
+<p>刷写<strong>之前</strong>失败的 Task 一律 <code>ABORTED</code> / <code>BLOCKED</code>（§14 约束 5）。</p>
+<p><strong>中断与取消</strong></p>
+<ul>
+<li>按 <code>Ctrl+C</code> 会优雅中断，退出码 <code>130</code>。</li>
+<li>取消<strong>只在 Task 边界生效</strong>——正在进行中的刷写<strong>永不打断</strong>（打断刷写会把设备留在中间态）。</li>
+</ul>
+<hr />
+<h3 id="55-report">5.5 <code>report</code> —— 生成报告</h3>
+<pre><code class="language-bash"># 三份全出（默认）
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001
+
+# 只要 HTML
+fwmanager report --job &lt;JOB-ID&gt; --format html
+
+# 把 JSON 打到标准输出，方便管道消费
+fwmanager report --job &lt;JOB-ID&gt; --stdout-json | jq '.counts'
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--job TEXT</code></td>
+<td>✅</td>
+<td>目标 Job ID</td>
+</tr>
+<tr>
+<td><code>--format [json\|csv\|html]</code></td>
+<td>➖</td>
+<td>可写多次；<strong>缺省 = 三份全出</strong></td>
+</tr>
+<tr>
+<td><code>--stdout-json</code></td>
+<td>➖</td>
+<td>把 JSON 报告打到标准输出</td>
+</tr>
+</tbody>
+</table>
+<p><strong>报告会统计 12 个互斥分类</strong>，并且<strong>计数必须守恒</strong>（所有分类之和 == Task 总数）。</p>
+<p>不守恒说明报告本身有缺陷，命令会<strong>拒绝生成</strong>并以<strong>退出码 3</strong> 结束。</p>
+<p><strong>退出码</strong></p>
+<table>
+<thead>
+<tr>
+<th>码</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>正常</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>计数不守恒（报告缺陷）</td>
+</tr>
+<tr>
+<td><code>5</code></td>
+<td>存在需要人工处置的 CRITICAL 项</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h3 id="56-job">5.6 <code>job</code> —— 查询与控制</h3>
+<p><code>job</code> 是一个<strong>命令组</strong>，下面有四个常用子命令：<code>show</code>（看详情与实时进度）、
+<code>list</code>（列历史）、<code>cancel</code>（取消）、<code>recover</code>（崩溃后断点恢复），
+外加一个收尾用的 <code>orphans</code>（查看 / 闭环残迹 Task）。</p>
+<blockquote class="warn">
+<p>⚠️ <strong>参数位置有讲究</strong>：<code>--workspace</code> 和 <code>--settings</code> 挂在 <code>job</code> <strong>组</strong>上，</p>
+<p>必须写在子命令<strong>之前</strong>。</p>
+</blockquote>
+<pre><code class="language-bash"># ✅ 正确
+fwmanager job --workspace ./workspace show JOB-2026...
+
+# ❌ 错误
+fwmanager job show JOB-2026... --workspace ./workspace
+</code></pre>
+<h4 id="job-show"><code>job show</code> —— 查看详情与实时进度</h4>
+<pre><code class="language-bash">fwmanager job show JOB-20260919T030734-GERRY-PC-001
+fwmanager job show &lt;JOB-ID&gt; --follow              # 持续刷新
+fwmanager job show &lt;JOB-ID&gt; --follow --interval 5 # 每 5 秒刷新
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>JOB_ID</code></td>
+<td><strong>位置参数</strong>（直接跟在命令后面，不用 <code>--job</code>）</td>
+</tr>
+<tr>
+<td><code>--follow</code></td>
+<td>轮询刷新（只读快照文件，不查数据库）</td>
+</tr>
+<tr>
+<td><code>--interval FLOAT</code></td>
+<td>刷新间隔秒数，默认 2.0，最小 0.2</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>💡 <code>--follow</code> 读的是 <code>progress.json</code>（原子写快照），<strong>不会</strong>去查 SQLite。</p>
+<p>这是刻意的：避免高频读库与并行写争锁。</p>
+</blockquote>
+<h4 id="job-list-job"><code>job list</code> —— 列出历史 Job</h4>
+<pre><code class="language-bash">fwmanager job list
+fwmanager job list --limit 10 --format json
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--limit INTEGER</code></td>
+<td>最多显示几条，默认 50</td>
+</tr>
+</tbody>
+</table>
+<h4 id="job-cancel-job"><code>job cancel</code> —— 取消 Job</h4>
+<pre><code class="language-bash">fwmanager job cancel &lt;JOB-ID&gt;
+fwmanager job cancel &lt;JOB-ID&gt; --yes
+</code></pre>
+<blockquote class="warn">
+<p>⚠️ 取消<strong>只在 Task 边界生效</strong>。正在刷写中的那张卡会<strong>完整跑完</strong>才停。</p>
+<p>这是为了保护设备——中途打断刷写可能让卡进入不可用状态。</p>
+</blockquote>
+<hr />
+<h4 id="job-recover"><code>job recover</code> —— 崩溃后断点恢复</h4>
+<p><strong>用途</strong>：主控崩了 / 进程被杀 / Job 卡在中间态时，重新读一遍硬件的<strong>真实版本</strong>，
+逐 Task 判定该「算成功」还是「该中止」，并接管本机遗留的陈旧设备锁。</p>
+<pre><code class="language-bash"># 先只看判定（不改任何 Task 状态）
+fwmanager job recover JOB-20261026T052437-GERRY-PC-001 -i inventory/hosts.yaml
+
+# 认可判定后落库
+fwmanager job recover JOB-20261026T052437-GERRY-PC-001 -i inventory/hosts.yaml \
+  --apply --yes
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>JOB_ID</code></td>
+<td><strong>位置参数</strong></td>
+</tr>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>主机清单（要连机器读真实版本）</td>
+</tr>
+<tr>
+<td><code>--timeout INTEGER</code></td>
+<td>恢复判定的整体预算（秒）；缺省取 <code>timeout.overall_task_timeout</code></td>
+</tr>
+<tr>
+<td><code>--apply</code></td>
+<td>把 <code>MARK_SUCCESS</code> / <code>MARK_ABORTED</code> <strong>落库</strong>（缺省只报告）</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>跳过二次确认（配 <code>--apply</code>）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>缺省只报告</strong>是刻意的：恢复判定会改 Task 最终态，先看一眼再落库。
+⚠️ 它<strong>不会</strong>替你重刷。判定为「未达目标」的设备仍然要走一次新的 <code>plan</code> + <code>upgrade</code>。</p>
+</blockquote>
+<h4 id="job-orphans-task"><code>job orphans</code> —— 残迹 Task</h4>
+<p>主控被强杀时可能留下「一直未闭环」的 Task，下次同名设备再跑会被 <code>TASK_CONFLICT</code> 挡住。
+<code>orphans</code> 按「静默超过 N 分钟」把它们列出来，确认后可一次性闭环：</p>
+<pre><code class="language-bash">fwmanager job orphans                    # 只列出，不写库
+fwmanager job orphans --apply --yes      # 真正闭环（可配 --note 写说明）
+</code></pre>
+<blockquote class="warn">
+<p>⚠️ <code>--stale-minutes</code>（默认 60）调小会误伤<strong>正在慢执行</strong>的 Job（例如一张卡刷 3 分钟、
+但整台机器卡在重启等待里）。先看列表里的时间戳，别一上来就调到 5 分钟。</p>
+</blockquote>
+<h3 id="57-cleanup">5.7 <code>cleanup</code> —— 清理产物</h3>
+<p><strong>用途</strong>：按保留策略删除旧 Job 的日志、备份、报告。</p>
+<pre><code class="language-bash"># 第一步永远是预演（默认行为，不会删任何东西）
+fwmanager cleanup
+
+# 确认无误后再真正删除
+fwmanager cleanup --apply
+
+# 自定义保留策略
+fwmanager cleanup --keep-jobs 10 --keep-days 30 --apply --yes
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--apply</code></td>
+<td><strong>真正执行删除</strong>。不加则仅预演</td>
+</tr>
+<tr>
+<td><code>--keep-jobs INTEGER</code></td>
+<td>保留最近 N 个 Job</td>
+</tr>
+<tr>
+<td><code>--keep-days INTEGER</code></td>
+<td>保留最近 N 天内有活动的 Job</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>跳过二次确认（<strong>不豁免任何 Job</strong>）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>🛡️ <strong>有两类 Job 永远不会被删除</strong>：</p>
+<ol>
+<li><strong>存在未闭环 Task 的 Job</strong>（这是硬约束，改配置也不生效）——</li>
+</ol>
+<p>无脑按时间清理会在人工处置完成前销毁唯一的恢复依据。
+2. 被显式豁免的 Job。</p>
+<p>⚠️ <strong>推荐工作流</strong>：先跑一次不带 <code>--apply</code> 的，把列出来的路径看一遍，确认没有你还需要的东西，</p>
+<p>再加 <code>--apply</code>。<strong>备份目录被删掉，恢复依据就没了。</strong></p>
+</blockquote>
+<hr />
+<h2 id="6-gui">第 6 章 图形界面 GUI</h2>
+<blockquote>
+<p>如果你不喜欢命令行，GUI 是更好的选择。它和 CLI <strong>用的是同一套内核</strong>，</p>
+<p>产出物完全一致，可以放心混用。</p>
+</blockquote>
+<h3 id="61-windows-linux">6.1 启动（Windows / Linux 主控都支持）</h3>
+<pre><code class="language-bash"># 方式一（推荐）
+fwmanager-gui
+
+# 方式二
+python -m gui.main
+</code></pre>
+<p><strong>Windows 主控</strong>：装好 <code>.[gui]</code> 依赖后直接启动即可。</p>
+<p><strong>Linux 主控</strong>：功能与 Windows 完全一致，但要先满足两个前提</p>
+<p>（Qt 运行库 + 显示环境），详见 §2.1 的"Linux 主控跑 GUI"。快速版：</p>
+<pre><code class="language-bash"># ① 系统依赖（Debian/Ubuntu 示例）
+sudo apt install -y libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libfontconfig1 fonts-noto-cjk
+
+# ② 本机桌面终端启动；远程则 ssh -X 后再启动
+echo &quot;$DISPLAY $WAYLAND_DISPLAY&quot;     # 两个都空 = 没有显示环境
+fwmanager-gui
+
+# 无显示环境时会打印处置指引并退出（退出码 2）；无头自动化用：
+fwmanager-gui --offscreen
+</code></pre>
+<blockquote class="warn">
+<p>⚠️ GUI 与 CLI <strong>不要同时操作同一个 Job</strong>（§11.3 范围在计划提交时锁定）。</p>
+<p>这条约束与操作系统无关，Linux 上同样成立。</p>
+</blockquote>
+<h3 id="62">6.2 界面总览</h3>
+<p>窗口只有<strong>页签 + 底部进度条 + 状态栏</strong>，没有顶部操作条，也没有菜单栏</p>
+<p>（动作按步骤排在向导页里；多一层文件/工具/视图/帮助菜单，只会让新手多一层「我该看哪里」的困惑）：</p>
+<pre><code>┌────────────────────────────────────────────────────────────────────────────┐
+│ [升级配置] [Dashboard] [主机] [设备] [升级 Job] [任务执行] [日志]            │ ← 七个页签
+├────────────────────────────────────────────────────────────────────────────┤
+│ 配置 ✓　主机清单 ✓（12 台）　固件仓库 ✓　产品型号 ✓（2/7 已选）              │
+│                                              [体检] [快速上手]              │
+│ 工作区：D:////fwmanager　—　三个路径已自动识别，换机器自动跟随                 │
+│ ┌ 第 1 步 · 准备主机清单与参数（要升级哪些机器）────────────────────────┐   │
+│ │ [编辑主机清单] [上传主机清单(Excel)] [下载清单模板] [导出当前清单]      │   │
+│ │ [参数设置]                                                             │   │
+│ │ 　└ 「参数设置」对话框里：「同时刷几台机器」下面紧跟 [批量能力预检]        │   │
+│ └────────────────────────────────────────────────────────────────────────┘   │
+│ ▸ 第 2 步 · 选择产品与固件（要刷成什么版本）　—　已选 2 款：Linkdata…        │ ← 默认收起
+│ ┌ 第 3 步 · 扫描与升级 ─────────────────────────────────────────────────┐   │
+│ │ [★ 一键升级（① 扫描 → ② 计划 → ③ 传送 → ④ 执行）]                     │   │
+│ │ [① 扫描设备] [② 生成计划] [③ 固件及工具传送] [④ 执行升级]   [取消执行] │   │
+│ │ 目标机目录：/tmp/fwmanager/dist                                        │   │
+│ │ 预估：2 台主机 / 3 台设备，单台约 5 分 45 秒…                          │   │
+│ └────────────────────────────────────────────────────────────────────────┘   │
+│ 结果都在「日志」页（Ctrl+7），可按主机 / IP 与内容过滤                       │
+├────────────────────────────────────────────────────────────────────────────┤
+│ 进度：12/40 完成，1 进行中　已用 3 分 12 秒 · 预计剩余 41 分  [██████░░░░]   │ ← 进度条
+├────────────────────────────────────────────────────────────────────────────┤
+│ 就绪                                        v0.1.0　|　&lt;工作区&gt;　|　Python 3.13│ ← 状态栏
+└────────────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<p><strong>快捷键照旧生效</strong>（动作挂在窗口上，不显示但可触发）：</p>
+<table>
+<thead>
+<tr>
+<th>动作</th>
+<th>快捷键</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>刷新列表</td>
+<td><code>Ctrl+R</code></td>
+</tr>
+<tr>
+<td>体检</td>
+<td><code>Ctrl+D</code></td>
+</tr>
+<tr>
+<td>参数设置…</td>
+<td><code>Ctrl+,</code></td>
+</tr>
+<tr>
+<td>上传固件</td>
+<td><code>Ctrl+I</code></td>
+</tr>
+<tr>
+<td>固件及工具传送</td>
+<td><code>Ctrl+T</code></td>
+</tr>
+<tr>
+<td>上传升级工具</td>
+<td><code>Ctrl+U</code></td>
+</tr>
+<tr>
+<td>批量能力预检</td>
+<td><code>Ctrl+K</code></td>
+</tr>
+<tr>
+<td>编辑主机清单…</td>
+<td><code>Ctrl+E</code></td>
+</tr>
+<tr>
+<td>查看产品型号与固件</td>
+<td><code>Ctrl+L</code></td>
+</tr>
+<tr>
+<td>切页签：升级配置/Dashboard/主机/设备/升级 Job/任务执行/日志</td>
+<td><code>Ctrl+1</code>~<code>Ctrl+7</code></td>
+</tr>
+<tr>
+<td>关于</td>
+<td><code>F1</code></td>
+</tr>
+<tr>
+<td>退出</td>
+<td><code>Ctrl+Q</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>表格</strong>都支持右键菜单（复制单元格 / 整行 / 选中行 / 全表），设备页还有过滤框 ——</p>
+<p>卡多的时候按 BDF、型号、主机名、版本或动作筛一下，比在几百行里肉眼找快得多。</p>
+<p>第 2 步展开后长这样：</p>
+<pre><code>┌ 第 2 步 · 选择产品与固件（要刷成什么版本）　—　已选 1 款：Linkdata 3260-10i（RAID）┐
+│ 升级组件：[▾ 固件]  产品型号：[▾ 可多选] [全选] [清空] [查看产品型号与固件]   │
+│ ┌───────────┬─────────────┬──────────┬──────────────┬───────────┬────────┬──────┐ │
+│ │ 产品型号  │ 固件目录    │ 目标版本▾│ CPLD 目标版本▾│ 机器是否重启▾│ 生效方式│ 状态 │ │
+│ │ Linkdata… │ raid/Link…  │ 2.10.0.6 │（本次不刷CPLD）│ 请选择…   │ 刷完即生效│✓2 个 │ │
+│ └───────────┴─────────────┴──────────┴──────────────┴───────────┴────────┴──────┘ │
+│ [上传固件] [打开固件目录]                                        已选 1 个产品型号  │
+└────────────────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<h4 id="cpld">升级组件：只升固件 / 只升 CPLD / 两者同升</h4>
+<p>第 2 步最左边的 <strong>升级组件</strong> 下拉决定"这次要刷哪几个组件"，缺省 <strong>固件</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>选项</th>
+<th>刷的是什么</th>
+<th>版本列怎么选</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>固件（缺省）</td>
+<td>卡的主体固件（<code>FW Package Version</code>）</td>
+<td>「目标版本」一列</td>
+</tr>
+<tr>
+<td>CPLD</td>
+<td>卡上的 CPLD 逻辑（<code>CPLD Version</code>）</td>
+<td>「CPLD 目标版本」一列</td>
+</tr>
+<tr>
+<td>CPLD + 固件（同升）</td>
+<td>两样都刷：<strong>先 CPLD、再固件</strong>，最后掉电冷启动一次激活</td>
+<td>两列都要选</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>版本列每组件一列</strong>（「目标版本」= 固件，「CPLD 目标版本」= CPLD），两列
+  <strong>始终显示</strong>：当前不刷的那一列<strong>灰显</strong>并写着「（本次不刷……）」；该产品目录下没有
+  这个组件的包时写着「（没有已入库 XX 包）」。这时点「生成计划」会被拦住，提示会点名
+  <strong>哪个产品、哪个组件、哪个目录</strong>以及下一步做什么。<strong>列不会消失</strong> —— 消失的列会让
+  人以为"这里本来就不能选"。</li>
+<li><strong>同升的顺序固定</strong>：先 CPLD、再固件，中间<strong>不复位</strong>，最后只激活一次。顺序不能调。</li>
+<li><strong>CPLD 要掉电冷启动才生效</strong>：选「是」只做一次普通重启，不够。同升时「生效方式」
+  一列会<strong>并排</strong>写出两个组件各自的生效方式，按<strong>最严</strong>的那个看。</li>
+<li><strong>AC 完全掉电</strong>：「生效方式」若声明 <code>ac_power_cycle_required</code>，选「是」时
+  平台<strong>不会下发任何重启/冷启动命令</strong>，而是提示你拔掉主机全部 AC 电源、彻底断电后再上电；
+  等待分两段<strong>独立</strong>预算：先给 <code>ac_power_off_timeout</code>（默认 3600 秒 = 60 分钟）等确认主机<strong>离线</strong>（预算内一直在线就按超时收口）；<strong>确认离线后重新起算满额</strong> <code>reboot_timeout</code>（默认 900 秒 = 15 分钟）等它回环上电（最坏总时长约 75 分钟）。
+  执行期间状态列<strong>分两段显示</strong>：还没观测到离线时是<strong>「等待AC掉电」</strong>（等你拔电），
+  一旦工具确认主机已离线就变成<strong>「等待系统启动」</strong>（等你上电）—— 现场据此判断该不该合闸。
+  页面底部「AC掉电等待」同步显示<strong>已等待</strong>时长与每段上限
+  （<strong>不显示"剩余"</strong>：第二段预算的起点"观测到离线"发生在工具侧，界面前半段无从回答）。</li>
+<li><strong>切换组件会作废已生成的计划</strong>（日志里会写明本次选的是哪个组件）—— 必须重新点
+  「生成计划」。这是为了杜绝"看着是 CPLD、实际刷了固件"。</li>
+<li><strong>半途失败不自动回滚</strong>：一个组件成功、另一个失败时，报告写明<strong>须人工处置</strong>
+  （自动回滚已停用）。CPLD 已刷、固件未刷时重跑一次计划即可（同版本重刷是允许的）；
+  CPLD 还没刷成时，后续组件<strong>不会下发</strong>刷写命令。</li>
+<li>只有 Linkdata（<code>ps3cli</code>：RAID / HBA / PCIe Switch）声明了 CPLD 刷写能力；其他厂商
+  选 CPLD 会在计划期被 <code>COMPONENT_COMMAND_MISSING</code> 阻断，不会静默按固件刷。</li>
+<li><strong>先上传才能选</strong>：某一列写着「（没有已入库 XX 包）」时，先点第 2 步的【上传固件】，
+  <strong>先在弹出的「导入固件镜像」对话框里定「升级组件」</strong>（这一栏<strong>缺省恒为「固件」</strong>、
+  不看第 2 步 —— 要传 CPLD 包就自己选成 CPLD；选 CPLD 后版本一栏的标签会变成
+  「CPLD 版本」，填 <code>V18</code> 这类），<strong>再点「选择文件…」挑那个 .bin</strong> —— 顺序就是这样：
+  先表态这份镜像归到哪一列、再选文件（版本号会按文件名自动带出来，可以改）；入库后
+  那一列才有得选。<strong>没选文件时【开始入库】是灰的</strong>。上传时<strong>选错组件</strong>会让包落到
+  错误的列里 —— CPLD 包被当成固件包时，「CPLD 目标版本」永远看不到它，升级还会按固件口径刷。
+  不支持 CPLD 的型号，对话框里的 CPLD 选项是<strong>灰的</strong>，并写明原因。</li>
+</ul>
+<p><strong>三个路径都有默认值，开箱即用</strong>，不需要先当一次"文件选择器操作员"：</p>
+<table>
+<thead>
+<tr>
+<th>输入框</th>
+<th>默认值</th>
+<th>什么时候才需要改</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>配置</td>
+<td><code>config/settings.yaml</code></td>
+<td>想换一份配置（多套环境）时才改</td>
+</tr>
+<tr>
+<td>主机清单</td>
+<td><code>inventory/hosts.yaml</code></td>
+<td><strong>基本不用改</strong> —— 改的是里面的机器</td>
+</tr>
+<tr>
+<td>固件仓库</td>
+<td><code>firmware</code> 目录</td>
+<td>固件放在别处时才改</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>💡 默认值按"当前工作目录 → 源码目录"的顺序找第一个<strong>真实存在</strong>的路径，</p>
+<p>所以从仓库根启动、双击图标启动都能自动找到。<strong>换一台机器也不用改</strong> ——</p>
+<p>这三个默认值是跟着工具自己的位置算出来的，工具拷到哪儿就跟到哪儿。</p>
+</blockquote>
+<p><strong>三个路径全自动识别，界面上不提供「改路径」的入口</strong>。</p>
+<p>页首那行只读文字 <code>工作区：…　—　三个路径已自动识别，换机器自动跟随</code> 会告诉你</p>
+<p>当前用的是哪一套（鼠标悬停能看到三个具体路径）；它<strong>可以选中复制</strong>，排障时</p>
+<p>直接贴给别人。</p>
+<p>识别规则：先找<strong>当前工作目录</strong>，再找<strong>工具自己的安装目录</strong>，谁下面有现成的</p>
+<p><code>config/</code> <code>inventory/</code> <code>firmware/</code> 就用谁。所以整包拷到别的机器上会自动对上；</p>
+<p>只有把三件套拆开、或固件仓库单独放在别的盘/网络共享上，才需要动命令行参数。</p>
+<p><strong>主机清单为什么不让你选</strong>：它是数据库主键与 <code>backup/</code>、<code>logs/</code> 的目录键（§7 R46），</p>
+<p>路径本身是稳定的；日常要改的是<strong>里面的机器</strong>，走「编辑主机清单」或「上传主机清单(Excel)」。</p>
+<h3 id="63">6.3 七个页签逐一说明</h3>
+<h4 id="1_1">① 升级配置（默认页签）</h4>
+<p>工具的主入口，按"四步"组织。顶部一行是<strong>就绪状态</strong>（绿色 = 三个路径都在，</p>
+<p>红色 = 有路径找不到，鼠标悬停能看到是哪一个），右边是 <strong>体检 / 快速上手</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>分组</th>
+<th>按钮</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第 1 步 · 准备主机清单与参数</td>
+<td>编辑主机清单</td>
+<td>表格里增/改/删测试机，保存前校验 + 留 <code>.bak</code></td>
+</tr>
+<tr>
+<td></td>
+<td>上传主机清单(Excel)</td>
+<td><code>.xlsx</code> / <code>.csv</code> 批量导入，整批校验、一行错就一行不写</td>
+</tr>
+<tr>
+<td></td>
+<td>下载清单模板</td>
+<td>拿一份带「填写说明」页的空白 Excel</td>
+</tr>
+<tr>
+<td></td>
+<td>导出当前清单</td>
+<td>导出成 Excel/CSV 改完再传回来（密码列永远为空）</td>
+</tr>
+<tr>
+<td></td>
+<td><strong>参数设置</strong></td>
+<td>点选式改 <code>settings.yaml</code>（并发 / 超时 / 保留策略）；带「恢复默认配置」。<strong>「同时刷几台机器」下面紧跟【批量能力预检】</strong></td>
+</tr>
+<tr>
+<td>第 2 步 · 选择产品与固件</td>
+<td>产品型号（多选下拉）</td>
+<td>列出「产品型号配置表」里的已知型号，<strong>可多选</strong>；不选也行（见下方「四条交互约定」）</td>
+</tr>
+<tr>
+<td></td>
+<td>全选 / 清空</td>
+<td>一次勾上或清空全部型号</td>
+</tr>
+<tr>
+<td></td>
+<td>查看产品型号与固件</td>
+<td><strong>只读</strong>：型号 → 固件目录 → 已入库版本；可「检查固件仓库」对比差异（只报告、不写盘）</td>
+</tr>
+<tr>
+<td></td>
+<td>上传升级工具</td>
+<td>上传 / 删除厂商 CLI（<code>storcli64</code> / <code>arcconf</code> / <code>ps3cli</code> …）到 <code>&lt;固件仓库&gt;/tools/</code></td>
+</tr>
+<tr>
+<td></td>
+<td>目标版本（每行下拉）</td>
+<td>要刷成哪一版（该产品目录下已入库的版本，最新的在最上面）</td>
+</tr>
+<tr>
+<td></td>
+<td>上传固件</td>
+<td>挑型号 → 选<strong>升级组件</strong>（固件 / CPLD）→ <strong>再</strong>点「选择文件…」选 <code>.bin</code> → 自动匹配参数并建目录 → 写 manifest → 刷新索引；对话框里可一并<strong>导入工具并关联型号</strong>。选 CPLD 的包只出现在「CPLD 目标版本」列</td>
+</tr>
+<tr>
+<td></td>
+<td>打开固件目录</td>
+<td>在文件管理器里打开该产品的固件目录</td>
+</tr>
+<tr>
+<td>第 3 步 · 扫描与升级</td>
+<td>★ 一键升级</td>
+<td>扫描 → 生成计划（自动落盘）→ <strong>固件及工具传送</strong> → 能力预检 → 二次确认 → 执行（传送就在这条链里；② 或 ③ 走不下去就<strong>停下</strong>，不进 ④，见下）</td>
+</tr>
+<tr>
+<td></td>
+<td>① 扫描设备</td>
+<td>SSH 纳管主机上的设备（<strong>未指定型号＝全类型搜索</strong>，见下方「四条交互约定」）；选了型号就<strong>只探那些型号会用到的厂商工具</strong>（见下）</td>
+</tr>
+<tr>
+<td></td>
+<td>② 生成计划</td>
+<td>按选中产品 + 选定版本生成计划文件（<strong>必须</strong>点名产品型号）</td>
+</tr>
+<tr>
+<td></td>
+<td>③ 固件及工具传送</td>
+<td>按选中产品把<strong>固件 + 工具</strong>送到目标机的默认目录（铺料，不碰设备）；<strong>不弹窗</strong>，可随时单独执行；逐主机只送它用得上的那几份（§6.5）</td>
+</tr>
+<tr>
+<td></td>
+<td>④ 执行升级</td>
+<td>按计划刷写（会先跑<strong>批量能力预检</strong>，再弹二次确认）</td>
+</tr>
+<tr>
+<td></td>
+<td>取消执行</td>
+<td>请求取消（<strong>只在设备之间生效</strong>）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ 「改仓库结构 / 开发者工具」（编辑产品型号配置表、修改 / 删除已有固件、手工新建固件、</p>
+<p>新增厂商 Adapter）<strong>不在界面上出现</strong> —— 它们会改仓库结构，误操作会让</p>
+<p><strong>整仓固件被拒绝加载</strong>（§10.2）。需要的人走命令行 <code>fwmanager</code>。</p>
+</blockquote>
+<p><strong>「参数设置」对话框里能改的项</strong>（勾选框＝「这一项我显式改过」，取消勾选＋保存＝恢复默认）：</p>
+<table>
+<thead>
+<tr>
+<th>分组</th>
+<th>项</th>
+<th>什么时候要动它</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>执行</td>
+<td>同时刷几台机器（<code>execution.max_hosts</code>）</td>
+<td>机器多、网络好可以调大；<strong>不要超过「批量能力预检」给出的上限</strong></td>
+</tr>
+<tr>
+<td>执行</td>
+<td>同一台机器内同时刷几张卡（<code>max_devices_per_host</code>）</td>
+<td><strong>保持 1</strong>：同机多卡并发会互相拖垮 IO，出故障也无法归因</td>
+</tr>
+<tr>
+<td>执行</td>
+<td>某张卡失败后是否继续刷其它卡（<code>keep_going</code>）</td>
+<td>灰度刷机建议开；想「一出问题就停」就关</td>
+</tr>
+<tr>
+<td>执行</td>
+<td>固件与工具分发到目标机的哪个目录（<code>distribute_dir</code>）</td>
+<td><code>/tmp</code> 被挂成 <code>noexec</code> 时改到 <code>/opt/fwmanager/dist</code></td>
+</tr>
+<tr>
+<td>超时</td>
+<td>SSH 连接 / 单条命令 / 扫描期命令 / 单台预检 / 整台设备 / 重启回环</td>
+<td>报「超时」才调大；扫描慢先看扫描期那一项</td>
+</tr>
+<tr>
+<td>锁</td>
+<td>目标机锁目录 / 存活时长 / 回收判定间隔</td>
+<td>多主控并存时才需要看；<code>ttl</code> 必须大于回收判定间隔</td>
+</tr>
+<tr>
+<td>保留</td>
+<td>保留最近几个 Job / 几天</td>
+<td>磁盘紧张就调小（有未闭环 Task 的 Job 永不被删）</td>
+</tr>
+<tr>
+<td>计划</td>
+<td>覆盖率告警阈值 / 默认输出文件名</td>
+<td>仓库只覆盖部分型号时放宽阈值</td>
+</tr>
+<tr>
+<td>数据库</td>
+<td>库文件路径 / 忙等待毫秒</td>
+<td>并发大、报 <code>database is locked</code> 时调大忙等待</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>「内网带宽」<strong>不在</strong>这张表单里：估算用的带宽由每次传送自动实测（见 §6.5）。</p>
+</blockquote>
+<p>本页<strong>不设输出框</strong>：每一步的结果都记在「日志」页（Ctrl+7），首行结论同时回执在状态栏。</p>
+<p><strong>四条交互约定</strong>：</p>
+<ol>
+<li><strong>扫描不要求先选产品型号</strong>。没选就是「全量搜索」—— 现场最常见的第一个动作就是</li>
+</ol>
+<p>"先看看这批机器上有哪些卡"，先逼用户猜型号等于把工具堵在门口。**生成计划 / 执行</p>
+<p>升级仍然要点名型号**（计划要写明"刷成哪一版"），计划未点名会被拦住，提示你回</p>
+<p>第 2 步勾选。
+2. <strong>工具不判断版本高低</strong>：你在第 2 步选了哪一版就刷哪一版。</p>
+<p>若所选版本低于设备当前版本（降级），计划里会记一条</p>
+<p><code>force_override: user-selected-target</code> 留痕，便于事后审计。
+3. <strong>主路径只给"看"，改仓库的入口不在 GUI 上</strong>。</p>
+<p>产品型号与固件的查看是只读的；增删改型号、改/删已入库固件、手工新建固件、</p>
+<p>生成 Adapter 代码骨架从界面移除 —— 它们会改仓库结构，误操作会让</p>
+<p><strong>整仓固件被拒绝加载</strong>（§10.2），所以不放主路径。需要的人走 <code>fwmanager</code> CLI。
+4. <strong>「第 2 步」默认是收起的</strong>，需要时点标题展开（工作路径已全自动识别，不显示）。</p>
+<p>第 2 步的标题上带着当前选择摘要（<code>已选 2 款：Linkdata…</code>），不展开也知道选了什么；</p>
+<p>没选时显示 <code>尚未选择产品型号（不指定＝扫描全部设备类型）</code>。</p>
+<p><strong>扫描会按你选的型号收窄</strong>：选了产品型号时，扫描<strong>只探这些型号会用到的
+厂商工具</strong> —— 类型（RAID / HBA / NIC / Switch / IB）与实现两层都收窄。举例：你只选了
+Broadcom 9500-8i（<code>tool: storcli64</code>），就不会再去目标机上探 <code>ps3cli</code> / <code>sxecli</code> /
+<code>shcacli</code>。不选型号仍然是全类型搜索（方便"先看看这批
+机器上有啥"）。</p>
+<blockquote>
+<p>💡 <strong>日志里那些"失败原因：命令以退出码 1 结束"多半不是故障</strong>：扫描要挨个问目标机</p>
+<p>"装没装某个厂商工具"，没装就是退出码 1 —— 那是<strong>预期的未命中</strong>。同一类型下有多个</p>
+<p>厂商实现（HBA 既有 Broadcom 族也有 Linkdata 族），选了型号之后就只剩相关的那几个了。</p>
+</blockquote>
+<p><strong>另外三条交互约定</strong>（现场反馈后收紧）：</p>
+<ol>
+<li><strong>「★ 一键升级」= 扫描 → 计划 → 传送 → 执行</strong>（传送就在这条链里）。目标机默认没装厂商 CLI，不先把工具铺过去，执行会整批报 <code>TOOL_MISSING</code>；而"送哪一版镜像"只有计划知道，所以传送排在计划之后、执行之前。<strong>② 或 ③ 任何一步走不下去（计划里没有可刷写的设备 / 传送没送出去），一键升级就到此结束</strong> —— 不会再弹出「执行方式」，也不会开始刷写。最常见的两种：① 选中的型号在启用主机上<strong>一台都没发现</strong>（多半是选错了型号，见 §3.4 的"同 PCI ID 不同型号"）；② 目标机还没有厂商 CLI，文件送不过去。修好后可重新点「★ 一键升级」，或先单独点「③ 固件及工具传送」确认能跑通，再点「④ 执行升级」。
+   <strong>唯一的例外是 <code>①′</code>（先补铺工具再重扫）</strong>：扫描结果里"属于所选产品"的设备<strong>只有 <code>lspci</code> 只读发现</strong>（<code>adapter=PciFallback</code>，即 Adapter 报了 <code>TOOL_MISSING</code>）时，会<strong>先补一次「③ 固件及工具传送」把厂商 CLI 铺到目标机，再重扫一次</strong>，然后照常走 ②→③→④。理由是这一步不能省：<code>① 扫描设备</code> 恰恰是最需要那个 CLI 的一步 —— 没有它就读不到当前固件版本、也没有可刷写的 Adapter（设备页「动作」列全是 <code>不支持</code>），计划必然 0 台可刷，流程会断在 ②。<strong>只补这一次</strong>：铺过去仍认不出来（工具架构不符 / <code>/tmp</code> 是 <code>noexec</code> 挂载）就停下并说清原因，不会形成循环。
+   <strong>两条路径都会补，触发方式不同</strong>：「★ 一键升级」<strong>自动</strong>补；<strong>手动点「① 扫描设备」</strong>则在扫描结束后<strong>弹一次确认框</strong>（"要不要现在补铺厂商工具？"），点「是」= 补铺 + 重扫，点「否」= 保持现状（「日志」页里会记一句"已跳过补铺"）。手动路径之所以问一次而不是静默传送：「① 扫描设备」的契约是<strong>只读发现</strong>，而补铺会真的往目标机写文件（含固件镜像，可能几百 MB）—— 不该让"我就想看看有哪些卡"变成一次意外的大流量。
+   ⚠️ <strong>补铺只对"工具真的不在目标机"这一种成因有效</strong>：若 Adapter 报的是 <code>DEVICE_NOT_FOUND</code>（工具在、但列设备或解析失败），补铺解决不了，确认框也不会弹 —— 详见 §7.3 的 <code>UNSUPPORTED</code> 说明。</li>
+<li><strong>传送不弹对话框</strong>：要传什么由"第 2 步选了哪些产品、各刷到哪一版"推出来（固件 = 目标版本，工具 = 产品 <code>tool</code> 字段对应的工具库文件）。见 §6.5。</li>
+<li><strong>扫描/升级会自动用上目标机上已分发的工具</strong>：Adapter 先探测 <code>&lt;distribute_dir&gt;/&lt;工具名&gt;</code> 是否可执行，能就把它加到命令的 <code>PATH</code> 前面。所以"先传送、再扫描"这条路径<strong>不需要目标机预先装任何东西</strong>。见 §6.5 末节。</li>
+</ol>
+<blockquote>
+<p>📌 表里没有你的卡？这张表<strong>只由人工编辑维护</strong>：打开 <code>config/products.yaml</code>，</p>
+<p>在 <code>products:</code> 下加一行（<code>model</code> / <code>vendor</code> / <code>device_type</code> / <code>firmware_dir</code> 必填）。</p>
+<p>仓库里已经有它的固件？先用第 2 步的「查看产品型号与固件」→「检查固件仓库」</p>
+<p>把这行该填的内容打出来，照抄即可 —— 工具<strong>不会</strong>自动加。</p>
+<p>手工新建 / 修改已入库固件不走 GUI（界面上不提供这类入口），也不在 <code>fwmanager</code>
+命令行里 —— 直接操作 <code>firmware/</code> 目录，或用仓库自带工具
+<code>python tools/new_vendor.py new-firmware --help</code>。</p>
+</blockquote>
+<h4 id="2-dashboard">② Dashboard（总览）</h4>
+<p>顶部四张卡片：<code>主机（启用 / 总数）</code>、<code>设备</code>、<code>Job</code>、<code>待人工处置</code>。</p>
+<p>下面是一块只读文本区，显示汇总统计与最近 200 个 Job 的列表。</p>
+<p>数据来自 SQLite 与进度快照。</p>
+<ul>
+<li><strong>刷新统计</strong>：手动重新拉取一次（启动时也会自动刷新一次）。</li>
+<li><strong>清空 Job 历史</strong>：删掉<strong>全部</strong> Job 记录（含任务 / 事件 / 计划），并连带删掉每个 Job 的
+  <code>logs/</code> 与 <code>reports/</code> 产物目录。<strong>不可恢复</strong>，且<strong>不碰</strong>主机清单 / 设备台账 / 固件仓库。
+  执行中有后台任务时按钮不可用。只是清理旧记录请优先用 <code>cleanup</code>（按保留策略、有豁免），
+  不要拿这个按钮当日常清理。</li>
+<li>日志页还有 <strong>导出当前视图</strong>（把当前筛选结果存成文本）与 <strong>产物留存说明</strong>（Job / 日志 /
+  报告 / 备份分别存在哪、留多久）。</li>
+</ul>
+<p><strong>「待人工处置」怎么算的</strong>（点卡片或悬停可看同一段说明）：</p>
+<p>统计范围是<strong>最近一个 Job</strong>（若界面上正打开某个 Job，就是那一个），数其中满足
+<strong>任一</strong>条件的设备：</p>
+<table>
+<thead>
+<tr>
+<th>判据</th>
+<th>取值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>终态</strong></td>
+<td>升级失败（<code>FAILED</code>）/ 设备丢失 / 主机不可达</td>
+</tr>
+<tr>
+<td><strong>错误码</strong></td>
+<td>配置漂移 / 设备丢失 / 主机不可达</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>💡 <strong>为什么"升级失败（<code>FAILED</code>）"也算</strong>：<code>FAILED</code> 只可能出现在<strong>刷写之后</strong>
+（它的入边是"刷写后失败"，而它要求已越过 <code>FLASH_BOUNDARY</code>）——
+也就是说设备<strong>已经被写过、实际固件版本未知</strong>，正是最需要人工核对的一类。</p>
+</blockquote>
+<p>判定函数与<strong>报告、进度快照</strong>用的是同一个（<code>firmware_manager/core/state/progress.py</code>
+的 <code>needs_manual_intervention</code>），所以日志里打了"转人工介入"、这张卡片上就一定有数，
+三者不会各说各话。<strong>刷写之前</strong>的失败（如预检未过的 <code>BLOCKED</code>、<code>NO_MATCH</code>）<strong>不计入</strong>
+这一项 —— 设备从未被写操作触碰，不需要人去现场动手。</p>
+<p>明细就是「升级 Job」页下半部分那张<strong>待人工处置清单</strong>（含可直接复制执行的建议命令）。</p>
+<h4 id="3_1">③ 主机</h4>
+<p>顶部按钮：<strong>编辑主机清单</strong>（就地改机器）、<strong>① 扫描设备</strong>。</p>
+<p>表格列：<code>主机 | 地址 | 纳管 | 设备数 | 识别到的设备类型 | 最近扫描 | SSH 状态 | 发现结果</code></p>
+<p><strong>怎么看（两列分工）</strong>：一列回答「连没连上」，一列回答「连上之后认出了什么」——
+把两件事挤进同一格（如 <code>可达（… 全部 Adapter 发现失败）</code>）会让人不知道该去修网络还是该去传工具：</p>
+<table>
+<thead>
+<tr>
+<th>列</th>
+<th>回答的问题</th>
+<th>取值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SSH 状态</code></td>
+<td>连没连上</td>
+<td><code>正常</code> / <code>可达</code> / <code>不可达</code></td>
+</tr>
+<tr>
+<td><code>发现结果</code></td>
+<td>连上之后认出了什么</td>
+<td><code>正常</code> / <code>目标机没有厂商工具 —— 先做一次「固件及工具传送」</code> / <code>部分厂商工具缺失</code> / <code>SSH 正常，但机器上没有 RAID/HBA 卡 —— 无需传工具</code> / <code>已连接，但没认出任何设备</code> / <code>连不上</code></td>
+</tr>
+</tbody>
+</table>
+<p>把鼠标停在 <code>主机</code> 或 <code>发现结果</code> 上，能看到<strong>完整的报错原文</strong>（哪个 Adapter、报了</p>
+<p>哪句话、哪些设备类型没有实现 Adapter）—— 看板要的是一眼能读的结论，排障要的是原文，</p>
+<p>两者不该挤在同一格。</p>
+<p><strong>「主机可达、但全部 Adapter 发现失败」怎么办</strong>：看 <code>发现结果</code>。</p>
+<ul>
+<li>写的是"目标机没有厂商工具"→ 去第 3 步点【固件及工具传送】，再重新【① 扫描设备】。</li>
+</ul>
+<p><strong>不需要登录目标机装任何东西</strong>（原理见 §6.5 末节）。</p>
+<blockquote class="warn">
+<p>💡 <strong>扫描之后会自动/询问补这一步</strong>：扫描结果里
+"属于所选产品"的设备只有 <code>lspci</code> 只读发现时，「★ 一键升级」会先自动铺一次工具
+再重扫（<code>①′</code>，只补一次）；<strong>手动点「① 扫描设备」</strong>则会在扫描结束后弹一次确认框
+问你要不要现在补铺。所以走「★ 一键升级」时不必手工做这一轮。</p>
+<p>⚠️ 只有在 Adapter 报 <code>TOOL_MISSING</code>（工具不在目标机）时才会补；报
+<code>DEVICE_NOT_FOUND</code>（工具在、但认不出设备）时不补 —— 那时铺工具没用。
+- 写的是"机器上没有 RAID/HBA 卡"→ 这台机器上确实没有可升级的卡（虚拟机很常见）。</p>
+</blockquote>
+<p><strong>不用传工具</strong>，传了也不会有设备。<code>SSH 状态</code> 这一列会显示 <code>可达</code> 而不是 <code>不可达</code>，</p>
+<p>两者是<strong>相反</strong>的下一步动作，别搞反。</p>
+<p><strong>「只读 PCI 发现」是什么意思</strong>：设备表里那些"有卡名、但<strong>当前版本为空</strong>、动作列写</p>
+<p><code>不支持</code>"的行，就是它。它们来自 <code>lspci</code> 兜底（<code>adapter=PciFallback</code>）：**看得见、</p>
+<p>但永远不会被刷写** —— 没有可刷写的 Adapter 时读不到固件版本，也就无从判断该刷哪一份。</p>
+<p>「日志」页会写清这一点（"其中 N 台为只读 PCI 发现…"），并<strong>按本次扫描的真实错误码</strong>给出下一步：</p>
+<ul>
+<li>
+<p>报 <code>TOOL_MISSING</code>（工具不在目标机）→ 提示把工具铺过去再重扫；</p>
+</li>
+<li>
+<p>报 <code>DEVICE_NOT_FOUND</code>（工具在、但列设备或解析失败）→ 明确写"铺工具解决不了"，</p>
+</li>
+</ul>
+<p>让你去看目标机上 <code>&lt;工具&gt; show all</code> 的原始输出。</p>
+<p>⚠️ 这两种成因<strong>不是一回事</strong>，下一步动作相反 —— 别再一律当成"工具没装"。</p>
+<p><strong>「lspci 里明明有卡，为什么说不刷写？」</strong>：<code>lspci</code> 能枚举到设备，只说明**卡在位、</p>
+<p>PCIe 上联正常<strong>；它和"这张卡能不能被刷"是两个问题。判"能不能刷"看的是</strong>有没有可刷写的</p>
+<p>Adapter**（即厂商工具认没认出它），而不是物理链路 —— 所以先别怀疑硬件。</p>
+<blockquote class="warn">
+<p><strong>型号是 <code>lspci</code> 读出来的，不依赖厂商工具</strong>：只读探测跑的是
+<code>lspci -nnDvmm</code>（机器可读 + 详细），<code>SVendor</code> / <code>SDevice</code> 就是子系统两段 ——
+靠 <code>vendor:device:subvendor:subdevice</code> 四段就能把型号定死，<strong>目标机上什么都不用装</strong>。
+真机例：<code>0000:81:00.0</code> 报 <code>1ff2:20a2:1ff2:0a21</code> → 精确命中 <code>2230-18i</code>。</p>
+<p>⚠️ 两点边界要说清：
+* <strong>认不出来的就不编名字</strong>。设备报全了子系统、却与表里每一条声明都冲突时（例如
+  真机那张子系统为 <code>1ff2:20a2</code> 的卡），「厂商 / 型号」列会<strong>留空</strong>，而不是拿候选里的
+  第一个型号顶上 —— 顶着假型号进计划，等于照着错的名字去刷。
+* 老 <code>lspci</code> 不认 <code>-mm</code> 时会退回 <code>lspci -nnD</code>（<strong>拿不到子系统</strong>），此时同 <code>vendor:device</code>
+  的几个型号证据等价，工具会让你<strong>在第 2 步点名的那一个</strong>胜出（否则表里那条不带子系统的
+  "兜底声明"会认领走）。这条退化路径有痕迹可查：设备行的 <code>pci_catalog_level</code> 是
+  <code>vendor+device(family)</code>、并带 <code>pci_catalog_preferred</code>。</p>
+<p><strong>当前固件版本</strong>仍然只有厂商 CLI 读得到 —— 那是"刷写"的前置，不是"识别"的前置。</p>
+</blockquote>
+<p><strong><code>SSH 状态</code> 是 <code>不可达</code> 时</strong>：把鼠标停在那一行看真实原因（超时 / 连接被拒绝 /</p>
+<p>认证失败 / 主机密钥与已记录的不一致），四种原因的处理方式完全不同，见 §10.2 报错对照表。</p>
+<h4 id="4_3">④ 设备</h4>
+<p>表格列：<code>主机 | 机器 IP | BDF | 类型 | 厂商 / 型号 | 当前版本 | 目标版本 | 预估耗时 | 动作 | 风险 | 原因</code></p>
+<p>（<code>设备 ID</code> 不再占一列 —— 身份仍按 §8 R1 由 BDF 派生，只是不再展示；</p>
+<p>它挂在「机器 IP」单元格的数据位上，「保存计划文件」靠它回写条目。）</p>
+<p>这是<strong>卡级范围控制</strong>的地方：</p>
+<ul>
+<li>左上角勾选框 <strong>"仅显示计划内设备"</strong>：默认勾选，只看计划里要处理的卡。</li>
+<li><strong>「预估耗时」列</strong>：单台设备的预估升级耗时（悬停能看到分阶段口径：预检 / 备份 /</li>
+</ul>
+<p>上传 / 刷写 / 校验 / 重启回环）。扫描行也会给估算 —— 用户正是靠它判断"这批要刷多久"。
+- <strong>动作列可以直接改</strong>：下拉选择 <strong>升级</strong> 或 <strong>跳过</strong>（界面显示中文，写回计划文件的是
+    <code>UPGRADE</code> / <code>SKIP</code>）。这就是"这台机器的这几张卡我要升，</p>
+<p>那几张不升"的操作方式。
+- <strong>「厂商 / 型号」列</strong>：写成「厂商 型号」（如 <code>Linkdata 3260-10i</code>），与你手上厂商给的
+    型号清单一个念法。
+- <strong>「风险」列</strong>：显示中文（高 / 中 / 低）。
+- 右上角 <strong>② 生成计划</strong> → 生成后 <strong>保存计划文件</strong> 才亮起；点它把动作改动写回</p>
+<p><strong>同一份 <code>plan.yaml</code></strong>（并重算 summary）。CLI 和 GUI 共用同一个真相源，</p>
+<p>不会出现两份不一致的计划。
+- <strong>扫描后一台设备都没有时</strong>，表格下方会直接写出<strong>为什么空、下一步点哪儿</strong>：</p>
+<p>机器上没卡（虚机）→ 明确告诉你不用传工具；缺厂商工具 → 先去传送；连不上 → 去查清单；</p>
+<p>连上了但没认出来 → 看主机页的「发现结果」或点「导出原始输出…」。
+- <strong>这张表跟着「第 2 步」的产品选择走</strong>：改选型号后设备页会<strong>立刻</strong>按新选择
+  重算（不必重扫）；清空选择 = 全量。扫描行与计划行共用这张表 —— 计划一旦生成，
+  表里就是"计划视图"（含逐条 <code>BLOCK</code> / <code>不支持</code> 结论），此时改选型号<strong>不会</strong>把它冲掉。</p>
+<blockquote>
+<p><strong>设备类型与型号是怎么定出来的</strong>：优先按**固件仓库里那份 Manifest 声明的</p>
+<p>PCI ID**（<code>identity.pci</code> 的 <code>vendor:device</code>）来定 —— 三模卡同一块硬件在 RAID 模式与</p>
+<p>HBA 模式下<strong>固件包不通用</strong>（§2.2），靠卡名根本分不出来，所以以仓库声明为准。</p>
+<p>仓库里没有这个型号时，退到内置的常见 PCI ID 表；再没有才显示 <code>lspci</code> 读到的卡名。</p>
+<p>目标机的 <code>lspci</code> 没有 <code>pci.ids</code> 数据库时（最小化安装的服务器很常见）只会打出</p>
+<p><code>Class [0107]: Device [1000:00e6]</code> 这种纯数字行 —— 这时型号<strong>完全靠 PCI ID 反查</strong>，</p>
+<p>所以固件仓库里那份 Manifest 的 <code>identity.pci</code> 填得准不准，直接决定设备页显示的型号。</p>
+<p>⚠️ 动作列<strong>只有 升级 ↔ 跳过 可编辑</strong>（对应计划文件里的 <code>UPGRADE</code> / <code>SKIP</code>）。</p>
+<p>不要试图把 <code>NO_MATCH</code>（显示为「无匹配固件」）改成 <code>UPGRADE</code>——改目标版本的正确做法是改固件仓库后重新生成计划。</p>
+</blockquote>
+<h4 id="5-job">⑤ 升级 Job</h4>
+<p>顶部按钮：<strong>④ 执行升级</strong>、<strong>生成报告</strong>、<strong>取消执行</strong>。</p>
+<p>上半部分是任务表：<code>任务 | 主机 | 设备 | BDF | 当前版本 | 目标版本 | 状态 | 最终态 | 错误码</code></p>
+<p>下半部分是 <strong>待人工处置清单</strong>：<code>主机 | 设备 | BDF | 最终态 | 错误码 | 建议命令</code></p>
+<ul>
+<li><strong>自动刷新（只读 progress.json）</strong>：默认开启，间隔默认 2000 毫秒（可调 500~30000）。</li>
+<li><strong>生成报告</strong>：任务结束后点它出报告。</li>
+<li>下半部分的<strong>建议命令</strong>可以直接复制到终端执行（这就是 §29 的"干预入口"）。</li>
+</ul>
+<h4 id="6">⑥ 任务执行（只读看板）</h4>
+<p><strong>"看一眼执行现场"用的展示页</strong>，两栏布局，快捷键 <code>Ctrl+6</code>：</p>
+<table>
+<thead>
+<tr>
+<th>栏</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>中 · 批量升级任务</td>
+<td>步骤条（扫描设备 → 匹配版本 → 制定计划 → 执行升级 → 生成报告）+ 服务器表（<code>服务器 / 机器 IP / 产品型号 / 当前版本 / 目标版本 / 状态 / 进度</code>）+ 底部三个指标（变更窗口 / 并行度 / 验证重启）</td>
+</tr>
+<tr>
+<td>右 · 升级编排</td>
+<td>环形进度图（成功 / 进行中 / 失败）+ 事件流日志（「状态概览」/「命令与输出」两页签）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>步骤条按真实进度高亮</strong>：点「① 扫描设备」→ 第 1 步高亮；扫描完成 → 第 2 步；
+生成计划 → 第 3 步；开始传送 / 执行 → 第 4 步；<strong>执行结束、报告随执行一并产出 → 第 5 步</strong>
+（一键升级<strong>自带出报告</strong>，不必再手动点一次；演练模式不产出报告，仍停在「执行升级」）。
+重新扫描会把它退回第 1 步（不会留着上一轮的勾）。</p>
+<p><strong>右侧「升级编排」面板宽度可调</strong>：拖中间那条分隔条即可，默认 520px，
+最宽可达窗口的约 80%；拖过的宽度在窗口缩放后会保留。</p>
+<p><strong>按钮</strong>：底部那两个（开始升级 / 导出报告）复用的就是「升级 Job」页的同一个动作。</p>
+<p><strong>三条要看清楚的</strong>：</p>
+<ul>
+<li><strong>控制入口不在这一页</strong>。执行 / 取消仍然归「升级 Job」页与向导页第 3 步；
+  这一页底部那两个按钮（开始升级 / 导出报告）复用的就是那两处的同一个动作，
+  <strong>同开同关</strong>（§6.4 末段），不是第二套控制。功能入口刻意不重复。</li>
+<li><strong>数据来自同一个进度快照流</strong>（<code>progress.json</code>，与「升级 Job」页的自动刷新同源），
+  不读 SQLite —— 免得和正在跑的执行器抢 WAL 锁。没有活跃 Job 时显示空态，不是坏了。</li>
+<li>表头写的「网卡型号」沿用 PRD §22 示意图的叫法，<strong>实际填的是设备型号</strong>（RAID / HBA / NIC / Switch / IB 卡）。</li>
+<li><strong>同一台机器的多张卡，重启时状态一致</strong>：服务器一旦开始重启，这台机器上<strong>每张已刷完的卡</strong>
+  都显示「重启中」—— 重启是<strong>主机级</strong>动作，不存在"这张卡在重启、那张卡在等重启"。
+  （底层 FSM 是逐 Task 的：只有首条 Task 真正在等回环，兄弟卡仍挂在"等本机其他设备"的
+  挂起点上；展示层会把它们归一成「重启中」，与现场看到的事实一致。）
+  <strong>例外（AC 完全掉电）</strong>：该机若有固件声明 <code>ac_power_cycle_required</code>，状态列不会出现
+  「重启中」（平台不下发任何重启命令，须现场拔电），而是<strong>分两段</strong>：未观测到离线时
+  <strong>「等待AC掉电」</strong>、确认离线后 <strong>「等待系统启动」</strong>；页面底部 <strong>「AC掉电等待」</strong>
+  同时显示<strong>已等待</strong>时长与每段上限（等拔电默认 60 分钟、等回环默认 15 分钟；见
+  <code>timeout.ac_power_off_timeout</code> / <code>timeout.reboot_timeout</code>）。</li>
+<li><strong>每台机器各自独立重启，机器之间互不等待</strong>：某台机器的<strong>全部设备一刷完就立刻重启它</strong>，
+  不等别的机器刷完、也不等别的机器重启结束；多台机器的重启是<strong>并行</strong>的。
+  所以"这台机器已经在重启中、那台还在刷写"是正常的 —— 一台机器的重启不会拖住另一台。
+  （同一台机器内部仍然只重启<strong>一次</strong>：本机全部设备收口后统一下发，避免打断本机其它
+  正在刷写/上传的设备。）</li>
+<li><strong>一台机器上只要有任意一个产品选了「不重启」，这台机器就整机不重启</strong>：
+  「机器是否重启」在第 2 步是<strong>逐产品</strong>选的，同一台机器上插了不同产品时可以选不同的值 ——
+  而重启是<strong>整机动作</strong>（一次 <code>shutdown -r</code> 断掉整机），不可能"只为其中一张卡重启"。
+  故裁决方向只有一个：<strong>不重启</strong>。选了「是」的那些产品<strong>不会</strong>被重启，
+  它们刷完直接进「设备存在性探测 → 校验版本」（固件已写入，但可能要等下次重启才生效）。
+  要让某台机器重启，请把它上面的<strong>全部</strong>产品都选「是」；生成计划时日志里会逐台列出
+  被这条规则压下去的机器与原因。</li>
+</ul>
+<h4 id="7-ip">⑦ 日志（按主机 / IP 归类）</h4>
+<p>顶部显示当前 Job ID，右边是 <strong>打开 Job 目录</strong> / <strong>打开报告目录</strong> / <strong>产物留存说明</strong> /</p>
+<p><strong>导出当前视图</strong> / <strong>清空</strong>（清空只清界面显示，不删文件）。</p>
+<p>下面三个下拉 + 一个搜索框是这一页的重点：</p>
+<table>
+<thead>
+<tr>
+<th>控件</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>查看</strong></td>
+<td>在「（本次运行 · 实时）」与任意<strong>历史 Job</strong> 之间切换</td>
+</tr>
+<tr>
+<td><strong>按主机 / IP</strong></td>
+<td>只看某一台机器的日志；不选时按主机分组显示（<code>──── 10.0.0.11（srv-001） ────</code>）</td>
+</tr>
+<tr>
+<td><strong>内容</strong></td>
+<td>「全部」或「只看命令与输出」——后者只留"某台机器上执行了什么、回了什么"</td>
+</tr>
+<tr>
+<td><strong>搜索</strong>（模糊）</td>
+<td>关键字<strong>模糊搜索</strong>：字符按序出现即命中，命中的字符<strong>高亮</strong>；清空即恢复显示全部</td>
+</tr>
+</tbody>
+</table>
+<p><strong>模糊搜索的用法</strong>：不必记全日志里的措辞 —— 输 <code>重启超时</code> 也能搜到
+<code>重启后 900s 内主机未恢复…超时</code>。空格分隔多个关键字表示<strong>全部命中才显示</strong>（AND）。
+右侧会实时显示 <code>命中 N / 共 M 行</code>。</p>
+<p><strong>命令下发一眼可辨（颜色）</strong>：每条远端命令都是<strong>琥珀金 + 加粗</strong>的独立一段，前面有一条
+同色系的分隔线把它与上一条命令分开；<code>⚠ 失败原因：…</code> 那几行标<strong>红加粗</strong>；时间戳与
+<code>[主机]</code> 前缀压暗。深色主题下扫一屏就能看出"刚刚下发了哪条命令"，不必逐行读。
+「任务执行」页右栏的「命令与输出」列表用<strong>同一套配色</strong>（命令行琥珀金加粗、失败命令改红），
+两处的颜色含义一致 —— 绿 / 红回答"成没成"，琥珀金回答"下了什么命令"。</p>
+<p><strong>每行开头的「步骤」是这条命令属于哪一步</strong>：连接主机 / 扫描设备 / 预检 / 设备锁 /
+备份 / 传送固件 / 刷写前校验 / 刷写固件 / 设备存在性探测 / 校验版本 / 重启等待。
+其中三条容易误读，说明如下：</p>
+<ul>
+<li><strong><code>刷写前校验</code> 是只读的</strong> —— 它做的是下发前复校（cIndex 反查 + 型号绑定证据），
+  而 <strong><code>刷写固件</code> 里出现的每一条命令都真的在写设备</strong>。看到「刷写前校验 · storcli64
+  /call show all」是正常的；反过来，<code>刷写固件</code> 里<strong>不会</strong>出现 <code>show all</code> 这类只读命令。</li>
+<li><strong><code>刷写固件</code> 的第一条是"下发回执"</strong>（结论列写「已提交」，还没有退出码）—— 它与
+  状态转到<strong>「刷写中」是同一刻</strong>出现的；之后每隔几秒会把厂商工具自己打印的<strong>新增进度</strong>
+  滚出来（仍归「刷写固件」，不会重复刷标题）。flash 跑几分钟，日志就一直有东西在动。
+  所以"任务执行状态已经是「刷写中」、日志却还停在「刷写前校验」"<strong>属于异常</strong>（请反馈）：
+  它的成因是下发回执被推迟到刷写结束才落盘。</li>
+<li><strong><code>设备锁</code></strong> 是取锁与释放锁本身（<code>mkdir … owner.meta</code> / <code>rm -f … owner.meta</code>）。
+  预检里那条<strong>读</strong> <code>owner.meta</code> 仍归「预检」—— 它是预检项，不是取锁。</li>
+<li><strong><code>设备存在性探测</code></strong> 是刷写后的 <code>lspci -nnD</code>（看卡还在不在总线上），
+  固件版本达没达标由紧跟其后的「校验版本」回读判定。</li>
+<li><strong><code>校验版本</code> 按"这台设备自己的产品卡"执行</strong>：重读版本用的厂商 CLI（storcli64 /
+  ps3cli / sxe2cli …）、健康判定与配置漂移比对，全都取自该设备<strong>自己的</strong>型号 /
+  Adapter。同一台机器上插了不同产品卡时，每张卡各读自己的版本、各按自己的规则判 ——
+  不会拿 A 卡的读数去判 B 卡。（<code>校验版本</code> 里出现的 <code>ps3cli -v</code> / <code>test -x …</code>
+  是"重建该卡 Adapter"的必经一步，不是工具版本校验。）</li>
+</ul>
+<p><strong>「未安装」不是失败</strong>：探工具那几条（<code>test -x …/storcli64</code>、<code>command -v ps3cli</code>）
+以 <code>|| echo fwmanager-tool-missing</code> 收尾，退出码<strong>恒为 0</strong>，界面据此显示
+<strong>「未安装」</strong>（= 目标机上没有这个工具），而不是「成功」。看到它就去第 3 步
+【固件及工具传送】把工具送过去，再重扫。</p>
+<blockquote>
+<p><strong>只探「产品表里写的那个工具」</strong>：<code>config/products.yaml</code> 每一行的 <code>tool</code> 是
+"这台机器用哪个厂商 CLI"的<strong>唯一权威</strong>。工具会<strong>只探这一个</strong> ——
+例：9500-8i 那行写 <code>tool: storcli64</code>，日志里就只会出现 <code>storcli64</code>，
+不会出现别的工具名。所以"日志里出现了某个工具名"永远等于"产品表里写的就是它"；
+反过来说，日志里<strong>不该</strong>出现产品表里查不到的工具名（真出现请反馈）。</p>
+</blockquote>
+<p><strong>失败原因</strong>：某条远端命令失败时，日志里除了整段过程输出，还会多出两行
+<code>⚠ 失败原因：…</code> 与 <code>⚠ 输出末尾：…</code> —— 前者是失败原因（超时 / 传输层异常；否则取工具
+输出的<strong>最后一句</strong>，即厂商工具自己打的结论，如 <code>Description = Upgrade failed(…)</code>），
+后者是输出的最后三行。排障时复制这两行给厂商就够了，不必再翻几十行输出。
+一台设备最终失败时，日志里还会给出<strong>建议命令</strong>（§29 一跳信息）。</p>
+<p>归类方式：在每条日志里找主机标识（<code>host_id</code> / IP / 显示名），找不到的归入</p>
+<p><strong>「(全局：配置 / 仓库 / 汇总)」</strong>。所以历史 Job 的日志同样能按 IP 拆开看。</p>
+<blockquote>
+<p><strong>产物会留存</strong>（§19.1 / §12）：<code>logs/&lt;JOB_ID&gt;/</code>（job.log、每台主机的 host.log、</p>
+<p>每个设备的各阶段日志、计划副本）、<code>reports/&lt;JOB_ID&gt;/</code>、<code>backup/&lt;JOB_ID&gt;/</code>，</p>
+<p>结构化状态在 <code>firmware_manager.db</code>。默认保留最近 20 个 Job 或 90 天，</p>
+<p><strong>存在未闭环任务的 Job 一律豁免清理</strong>。清理前先 <code>fwmanager cleanup --dry-run</code>。</p>
+</blockquote>
+<h3 id="64-gui">6.4 一次完整的 GUI 操作</h3>
+<pre><code>1. 打开就是「升级配置」页，路径与产品型号都在顶部一行显示（绿色 ✓）
+      ↓
+2.（可选）在第 1 步上传 Excel 或编辑主机清单，把要刷的机器录进去；
+   顺手点【参数设置】确认并发台数与超时（机器多的话尤其要调）
+      ↓
+2.5 第 3 步点【固件及工具传送】：把**选中产品**对应的固件与工具先铺到目标机的
+   默认目录（见 §6.5）。目标机没装厂商 CLI 时**必须先做这一步** ——
+   不传过去，第 4 步扫描会&quot;主机连得上、却一台设备都认不出来&quot;
+      ↓
+3. 第 2 步（默认收起，点标题展开）：点开【产品型号】下拉勾选要刷的卡（可多选）
+   → 表格里逐行确认【目标版本】下拉（没有固件就先点【上传固件】上传）
+   → 想先看看这批机器上有啥，可暂不勾选型号，第 3 步直接【① 扫描设备】= 搜全部
+      ↓
+4. 第 3 步【① 扫描设备】→ 等进度条走完 → 切到&quot;设备&quot;页看结果
+      ↓
+5. 第 3 步【② 生成计划】→ 切到&quot;设备&quot;页，把不升的卡改成 SKIP → 点【保存计划文件】
+      ↓
+6. 【参数设置】里点【批量能力预检】看首行的**单次并发不要超过几台** —— 它按**这台主控的实测能力**
+   算出来，共六项取最小：CPU 核数 / 可用内存 / 文件句柄 / 磁盘写带宽 / SQLite 提交速率 /
+   网络带宽。报告里的「主控并发上限明细」逐行写明每一项的算法与折算结果，例如：
+
+   ```
+   主控并发上限明细（逐项折算，取最小 = 107 台）：
+       · CPU 32 核 × 8/核 → 256 台
+       · 可用内存 104.2 GB ÷ 6 MB/台 → 17740 台
+       · 磁盘写 781.5 MB/s × 单台 405s ÷ 每设备 48 MB → 6594 台
+       · SQLite 22338 条/秒 × 轮询 5s → 111690 台
+       · (超时 3600s − 其它阶段 375s) ÷ 单台独占上传 30s → 107 台
+   ```
+
+   → 在同一个对话框里把「同时刷几台机器」调到不超过那个数，点「保存」（机器少可跳过）
+      ↓
+7. 第 3 步【④ 执行升级】→ 会弹二次确认（含风险提示）→ 确认
+      ↓
+8. 切到&quot;升级 Job&quot;页观察进度（自动刷新，含&quot;已用 / 预计剩余&quot;）
+      ↓
+9. 结束后报告**已自动生成**（`reports/&lt;JOB_ID&gt;/summary.csv/json/html`，日志里会打印路径），
+   想重出一份可再点【生成报告】；也可切到&quot;日志&quot;页按 IP 看某台机器的明细
+</code></pre>
+<blockquote>
+<p><strong>「预计剩余」都算了什么</strong>：刷写 + <strong>等机器重启回环</strong> + <strong>重启后的版本确认</strong>。
+所以「3/3 已刷写」那一刻剩余时间<strong>不会</strong>跳到 0 —— 机器还要重启、OS 起来后还要重连、
+重发现设备、校验版本，这几步都按 <code>timeout.reboot_timeout</code> 量级计入了。
+看到"剩余还有几分钟"却暂时不动，是正常的（正在等重启），不是卡死。</p>
+</blockquote>
+<p>不想分步就在第 3 步直接点 <strong>【★ 一键升级】</strong>，</p>
+<p>它会按"扫描 → 计划 → 传送 → 执行"一路做到"二次确认"那一步停下（中间自动跑一次能力预检）。</p>
+<p><strong>② 或 ③ 走不下去就到此结束</strong>（计划里没有可刷写的设备、或传送没送出去）——</p>
+<p>不会弹「执行方式」，也不会开始刷写；原因逐条写在「日志」页里。</p>
+<p><strong>几个按钮什么时候可用</strong></p>
+<table>
+<thead>
+<tr>
+<th>按钮</th>
+<th>可用条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① 扫描设备</td>
+<td><strong>随时可点</strong>（不要求先选型号；不选＝搜全部设备类型）</td>
+</tr>
+<tr>
+<td>② 生成计划</td>
+<td>已选中产品型号且扫描过</td>
+</tr>
+<tr>
+<td>④ 执行升级</td>
+<td><strong>已经生成过计划</strong></td>
+</tr>
+<tr>
+<td>保存计划文件</td>
+<td>已经生成过计划</td>
+</tr>
+<tr>
+<td>取消执行</td>
+<td>有任务正在跑</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>💡 同一个动作在多个页签都有入口（比如"① 扫描设备"在向导页和"主机"页各有一个），</p>
+<p>它们<strong>同开同关</strong>，不会出现"这页能点、那页灰着"。</p>
+</blockquote>
+<h3 id="65">6.5 固件与工具传送（铺料）</h3>
+<p>把固件镜像与厂商工具<strong>送到目标机的默认目录</strong>。GUI 的「固件及工具传送」在</p>
+<p><strong>第 3 步 · 扫描与升级</strong>里（它不单独占一步：只拷文件、不写设备，单拎出来会让</p>
+<p>人以为"传送过了就算升级了"），CLI 是 <code>fwmanager distribute</code>，两者共用同一份实现。</p>
+<p><strong>它解决的两个现场问题</strong>：</p>
+<ol>
+<li>目标机上没有厂商 CLI（<code>storcli64</code> / <code>ps3cli</code>）——</li>
+</ol>
+<p>先把工具送上去。<strong>这是最常见的一个坑</strong>：目标机干干净净，扫描时每个 Adapter</p>
+<p>都报 <code>TOOL_MISSING</code>，界面上的表现就是"主机可达、但全部 Adapter 发现失败、</p>
+<p>设备页一台都没有"。
+2. 固件镜像几百 MB —— 在正式刷写窗口之前先铺好料，别让升级卡在传输上。</p>
+<p><strong>与升级期那次上传的区别</strong>（这条边界很重要）：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>升级期上传（<code>Adapter.upload</code>）</th>
+<th>固件及工具传送（本功能）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>粒度</td>
+<td>逐<strong>设备</strong></td>
+<td>逐<strong>主机</strong></td>
+</tr>
+<tr>
+<td>目标目录</td>
+<td><code>&lt;remote_work_dir&gt;/&lt;job_id&gt;/&lt;task_id&gt;/</code>（主控生成，§18 白名单）</td>
+<td><strong>用户指定</strong>（<code>execution.distribute_dir</code>）</td>
+</tr>
+<tr>
+<td>时机</td>
+<td>刷写前，属于 Task 的一个阶段</td>
+<td>独立动作，随时可做</td>
+</tr>
+<tr>
+<td>进状态机</td>
+<td>是（UPLOADING → …）</td>
+<td><strong>否</strong></td>
+</tr>
+<tr>
+<td>失败后果</td>
+<td><code>ABORTED</code>（§14 约束 5）</td>
+<td>什么都不会发生 —— 设备一个字节都没被写</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>传送成功 ≠ 设备可以刷</strong>。能不能刷仍由预检与计划决定；</p>
+<p>传送只是把文件放到目标机上，不改变任何升级语义。</p>
+</blockquote>
+<p><strong>怎么用</strong>（GUI）：点第 3 步里的「固件及工具传送」——<strong>不弹对话框</strong>，直接开跑。</p>
+<p>要传什么是<strong>确定的</strong>，由第 2 步的选择推出来：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>固件镜像</td>
+<td>来自「第 2 步」选中的产品 + 各自选定的目标版本</td>
+</tr>
+<tr>
+<td>厂商工具</td>
+<td>这些固件 Manifest 的 <code>upgrade.tool</code> → 主控工具库（§6.6）里的同名文件；<strong>跟着固件走</strong></td>
+</tr>
+<tr>
+<td>目标主机</td>
+<td>清单里所有 <code>enabled=true</code> 的主机，但<strong>逐主机只送它用得上的那几份</strong>；<strong>本次扫描 SSH 不可达的主机除外</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>逐主机收窄（两个方向都收）</strong>：</p>
+<ul>
+<li><strong>固件</strong>：只送给"机上确实有该型号设备"的主机。一个机柜里往往只有少数几台插着你选的
+  那款卡，整批广播的代价是"选了 1 款型号却往 30 台机器上各推几百 MB"。</li>
+<li>
+<p><strong>工具</strong>：只送给"它服务的那款卡在这台机器上存在"的主机。<code>storcli64</code> 管 Broadcom 族、
+  <code>ps3cli</code> 管 Linkdata 族 —— 一台只插 Broadcom 卡的机器不会收到 <code>ps3cli</code>，
+  也就不会再出现"日志里探了一堆别的厂商工具、每条都报失败原因"的噪声。
+  工具与其固件的绑定关系取 Manifest 的 <code>upgrade.tool</code>，与固件用的是<strong>同一套匹配判据</strong>。</p>
+</li>
+<li>
+<p><strong>本次扫描 SSH 不可达的主机不在名单里</strong>：库内设备是上次扫描的残留（<code>upsert_devices</code> 只增不删），
+  连不上的机器既送不进去也刷不了；留着它只会让 ③ 报「未全部成功」、把整条一键升级
+  拦停在一台本来就刷不了的机器上（与 ② 生成计划同一口径，判据取同一份
+  <code>_unreachable_host_ids</code>）。</p>
+</li>
+</ul>
+<blockquote>
+<p>判不出范围时（这台机器还没扫过、或扫描失败）<strong>宁可多送</strong>：多送只是白拷几百 MB，
+漏送会让执行期报"目标机上没有固件"，而那是要到刷写窗口才暴露的失败。</p>
+<p>📌 <strong>为什么不弹窗</strong>：要传什么都能从「选了哪些产品」推出来 —— 再让人勾一遍目录、
+工具、主机，只是多一个出错的地方（也容易让人以为「不勾就不会传」）。
+要传别的，就去第 2 步改选择；要上传工具，用「上传固件」→「导入工具…」，
+或第 2 步的「上传升级工具」。</p>
+</blockquote>
+<p><strong>产品没登记工具怎么办</strong>：某个型号的 <code>tool</code> 为空、或工具不在库里时，传送<strong>照常执行</strong></p>
+<p>（固件仍会送达），但在「日志」页里逐条点名：</p>
+<pre><code>  ⚠ Linkdata 3260-10i（RAID）的管理工具 ps3cli 不在主控工具库里（…/firmware/tools）—— 请先上传它
+</code></pre>
+<p>这条<strong>不能静默</strong>：少传一个工具和"全都传好了"在界面上长得一样，事后只会表现成</p>
+<p>"目标机上扫描不出设备"，很难倒查。修法见 §6.6。</p>
+<p>目标目录默认是 <code>execution.distribute_dir</code>（出厂值 <code>/tmp/fwmanager/dist</code>），</p>
+<p>可在「参数设置」里改。<strong>必须是绝对路径</strong>，只允许字母、数字、<code>. _ - /</code>。</p>
+<p>（界面上的「固件及工具传送」按钮右侧常驻显示当前目录。）</p>
+<p><strong>几个行为约定</strong>：</p>
+<ul>
+<li><strong>已存在且哈希一致的文件会被跳过</strong> —— 不重复传几百 MB；</li>
+<li><strong>每台主机全有或全无</strong> —— 同一台机器上任一个文件失败就中止该主机剩余传输</li>
+</ul>
+<p>（半套工具比没有工具更难排查）；
+- <strong>传到一半断链会自动重连重试</strong>（<code>execution.max_upload_attempts</code>，默认 3 次尝试）：
+  目标机侧网线/VPN/无线抖动常常让大文件传到一半就断（现场实测：同一份文件、同一个
+  路径，重跑一次就成功）。重试前<strong>先重连</strong>（连接已断，原地重试必然失败），重连后<strong>先核对
+  远端哈希</strong> —— 字节其实已经落地就直接算成功，不再重传。权限不足、磁盘空间不足、
+  远端哈希不符<strong>一律不重试</strong>（再传一遍结果一样）；
+- 传输失败的信息里会写清<strong>已传多少</strong>（如 <code>已传 12.3 MB/120.0 MB</code>）与<strong>重连重试了几次</strong>，
+  并把本次只写了一半的残留文件删掉、或点名它还在哪 —— 半截镜像比没有文件更难排查；
+- 传送<strong>不会</strong>写设备状态、不建 Job、不建 Task，因此<strong>取消可以立即生效</strong></p>
+<p>（不像升级那样只能在设备之间取消）。</p>
+<h4 id="_13">传完之后：扫描与升级会自动用上这些工具</h4>
+<p><strong>这是关键一环</strong>。工具被送到目标机的 <code>&lt;distribute_dir&gt;/</code>（例如</p>
+<p><code>/tmp/fwmanager/dist/storcli64</code>），但<strong>目标机的 <code>PATH</code> 里并没有它</strong> ——</p>
+<p>所以 Adapter 在发命令前会先探测一次：</p>
+<pre><code>test -x /tmp/fwmanager/dist/storcli64 &amp;&amp; echo fwmanager-tool-ok
+</code></pre>
+<p>探测到就把该目录加到命令的 <code>PATH</code> 前面（<code>export PATH=/tmp/fwmanager/dist:"$PATH"; …</code>）。</p>
+<p>于是：</p>
+<ul>
+<li>目标机<strong>自己没装</strong>厂商 CLI，也能被扫出设备、也能升级 —— 不用登录目标机装任何东西；</li>
+<li>目标机<strong>自己装了</strong>（在 <code>PATH</code> 里）而分发目录里没有时，行为与不分发时一致；</li>
+<li>探测结果按 Adapter 实例缓存，一次扫描里每个 Adapter 只多花一次 SSH 往返；</li>
+<li>命令里<strong>没有</strong>用到该工具时（<code>lspci</code> / <code>lsblk</code> 之类）不会被动改写。</li>
+</ul>
+<blockquote class="warn">
+<p>⚠️ 如果 <code>/tmp</code> 被挂成 <code>noexec</code>，<code>test -x</code> 会失败、工具用不了。把</p>
+<p><code>execution.distribute_dir</code> 改到 <code>/opt/fwmanager/dist</code> 这类可执行路径即可。</p>
+</blockquote>
+<p><strong>CLI 侧</strong>：<code>fwmanager distribute</code> —— 参数表、示例与退出码见 <strong>§5.2</strong>。
+两处差别只在"要送什么由谁决定"：GUI 按第 2 步的选择推导，CLI 由你在命令行直接给定。</p>
+<h3 id="66">6.6 主控工具库（工具放在哪、怎么传上来）</h3>
+<p><strong>厂商 CLI 放在主控的 <code>&lt;固件仓库&gt;/tools/</code> 目录里</strong>（例：<code>firmware/tools/storcli64</code>）。</p>
+<pre><code>firmware/
+├── MANIFESTS.sha256
+├── RAID/Broadcom/9560-16i/...      # 固件（有 manifest 管着）
+└── tools/                          # ← 主控工具库
+    ├── storcli64
+    ├── arcconf
+    └── ps3cli
+</code></pre>
+<p><strong>为什么是这里</strong>：升级时 <code>Adapter</code> 找工具的顺序里本来就有 <code>&lt;仓库根&gt;/tools/&lt;工具名&gt;</code></p>
+<p>这一档（<code>FirmwareRepository.tool_copy()</code>），所以"上传一次"同时服务两件事 ——</p>
+<p>传送时按产品自动带上，正式升级时工具也会被自动带到目标机。</p>
+<p><strong>怎么把工具传上主控</strong>（三种都行）：</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>操作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GUI（推荐，顺手关联型号）</td>
+<td>第 2 步【上传固件】→ 对话框里的【导入工具…】，选本地文件；上传后<strong>自动把当前产品型号的「管理工具」关联到它</strong></td>
+</tr>
+<tr>
+<td>GUI（只管理库）</td>
+<td>第 2 步【上传升级工具】（<code>Ctrl+U</code>）→ 【上传工具到主控…】/【删除选中】</td>
+</tr>
+<tr>
+<td>直接拷</td>
+<td>把文件复制进 <code>firmware/tools/</code>，并确认它<strong>有可执行权限</strong></td>
+</tr>
+<tr>
+<td>CLI</td>
+<td><code>fwmanager distribute --tool /本地路径/storcli64 ...</code>（不进工具库，直接传一次）</td>
+</tr>
+</tbody>
+</table>
+<p>上传后工具会被赋 <code>0755</code>。<strong>传送时会按产品的 <code>tool</code> 字段自动取</strong>，不用每次再找文件路径。</p>
+<blockquote>
+<p>📌 <strong>上传 ≠ 关联</strong>。只把文件放进 <code>tools/</code> 还不够：产品的 <code>tool</code> 字段（在</p>
+<p><code>config/products.yaml</code> 里）才是"这张卡用哪个 CLI"的唯一出处 —— 传送按它取文件，</p>
+<p>manifest 的 <code>tool:</code> 也按它写。用「导入工具…」上传会自动写这个字段；</p>
+<p>手工拷进 <code>tools/</code> 的话，请确认配置表里该型号的「管理工具」名字与文件名一致。</p>
+<p>💡 工具库只是个"文件柜"：它不解析工具、不做版本判断，也不进任何状态机。</p>
+<p>删掉一个工具 = 只是那个文件没了，已传到目标机上的副本不受影响。</p>
+<p>🔧 <strong>用哪个工具，由产品表那一行说了算（<code>tool:</code> 是唯一权威）</strong>。</p>
+<p>型号的 <code>tool</code> 写在 <code>config/products.yaml</code>（与 <code>manifest.yaml</code> 的 <code>upgrade.tool</code> 同口径）。
+它同时决定<strong>用哪个实现</strong>（<code>tool</code> + 设备类型 → 实现，见
+<code>firmware_manager/adapters/families.py</code>），而每个实现只驱动<strong>一个</strong>工具 ——
+所以 9500-8i 写 <code>tool: storcli64</code>，目标机上就只找 <code>storcli64</code>，日志里也只有它。</p>
+<p>早期版本允许一个实现声明多个"可替代"工具、按目标机实际装了的那个二选一。
+后果是日志里出现一个<strong>产品表里查不到</strong>的工具名（<code>sas4ircu</code>），用户只能理解为
+"配置写错了"；更麻烦的是：两个都装着的机器上会挑走另一个工具，于是产品表里改过的
+刷写命令被判"不是本实现的工具"而<strong>静默退回内置模板</strong>。现在这层机制已移除 ——
+一个实现一个工具，与产品表一一对应。</p>
+</blockquote>
+<h3 id="67">6.7 删掉固件之后会发生什么（自动同步）</h3>
+<p><strong>直接删目录就行，不会再把整仓固件锁死。</strong></p>
+<p>旧行为：仓库的 <code>MANIFESTS.sha256</code> 逐行登记了每个 <code>manifest.yaml</code> 及其哈希，</p>
+<p>只要删掉一个版本目录，清单里就多出一条"文件不存在"，于是<strong>整仓固件被拒绝加载</strong></p>
+<p>（报"仓库完整性校验失败"）—— 明明只是清了一个旧包。</p>
+<p>工具在加载仓库<strong>之前</strong>会自动同步一次：</p>
+<ol>
+<li>清单里<strong>登记过、但磁盘上已不存在</strong>的条目 → 从 <code>MANIFESTS.sha256</code> 里剔除并重写；</li>
+<li>界面会在「日志」页里记一行，说明清掉了哪些（悄悄改文件不吭声比报错更糟）。</li>
+</ol>
+<p><strong><code>config/products.yaml</code> 不受影响</strong>：删掉某型号的最后一个固件版本，</p>
+<p><strong>不会</strong>把那一行从配置表里带走 —— 型号仍然被支持，只是暂时没有可刷的固件。</p>
+<p>要下线它，手工编辑 YAML 删掉那几行（见 §3.4）。</p>
+<p><strong>边界（这条不能破）</strong>：</p>
+<ul>
+<li>只自愈"<strong>文件没了</strong>"。哈希不符 / 未登记的 manifest 仍然<strong>拒绝加载</strong> ——</li>
+</ul>
+<p>那是被改过或被人塞进来的，§10.2 防的就是它；
+- 全部删光时报"<strong>仓库里没有固件</strong>"（人话），而不是"完整性校验失败"。</p>
+<h3 id="68-gui-cli">6.8 GUI 与 CLI 的分工建议</h3>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>推荐</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>日常人工操作、边看边改范围</td>
+<td><strong>GUI</strong></td>
+</tr>
+<tr>
+<td>批量脚本、CI/CD、定时任务</td>
+<td><strong>CLI</strong></td>
+</tr>
+<tr>
+<td>需要 JSON 输出给别的系统</td>
+<td><strong>CLI</strong>（<code>--format json</code>）</td>
+</tr>
+<tr>
+<td>排查问题看日志</td>
+<td>两者都行，GUI 打开目录更方便</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>同一个 Job 不要同时在 GUI 和 CLI 里操作</strong>。范围在计划提交时锁定，</p>
+<p>运行中改范围需要新计划 + 新 Job。</p>
+</blockquote>
+<hr />
+<h2 id="7-planyaml">第 7 章 读懂 plan.yaml</h2>
+<p><code>plan.yaml</code> 是<strong>执行的唯一依据</strong>，也是最值得看懂的文件。</p>
+<h3 id="71">7.1 文件整体结构</h3>
+<pre><code class="language-yaml">plan_version: 2                    # Schema 版本（2 = 组件化升级起；1 的老计划仍可执行）
+generated_at: '2026-09-19T03:24:25Z'   # 生成时间（UTC）
+generator: FirmwareManager/0.1.0   # 生成器
+firmware_repo_hash: d23e0b40...    # 固件仓库内容指纹
+snapshot_hash: f31f1e00...         # 硬件发现快照指纹
+scope:                             # 本次范围决策留痕
+  include: []
+  exclude: []
+  hosts: []
+summary:                           # 覆盖率指标
+  devices_total: 4
+  matched: 2
+  no_match: 1
+  unsupported: 1
+  upgrade_planned: 1
+plans:                             # 逐设备的明细
+  - host_id: srv001
+    device_id: d-0000_3b_00_0
+    pci_address: '0000:3b:00.0'
+    controller_alias: c0
+    components:                    # 本条要刷的组件，**有序**（CPLD → 固件）
+      - component: firmware
+        current_version: 2.10.0.6
+        target_version: 2.10.0.7
+        manifest_id: linkdata-3260-10i-2.10.0.7
+        image_sha256: 863a40bd…
+    action: UPGRADE
+    ...
+</code></pre>
+<h3 id="72-summary">7.2 <code>summary</code> 指标怎么读</h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+<th>健康标准</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>devices_total</code></td>
+<td>一共发现多少张卡</td>
+<td>——</td>
+</tr>
+<tr>
+<td><code>matched</code></td>
+<td>匹配到固件包的卡数</td>
+<td>应接近 <code>devices_total</code></td>
+</tr>
+<tr>
+<td><code>no_match</code></td>
+<td>找不到对应固件包的卡</td>
+<td>大说明仓库不全或身份字段缺失</td>
+</tr>
+<tr>
+<td><code>unsupported</code></td>
+<td>没有可用 Adapter 的设备</td>
+<td>正常，这些卡不会被刷写</td>
+</tr>
+<tr>
+<td><code>upgrade_planned</code></td>
+<td>计划要升级的卡数</td>
+<td>——</td>
+</tr>
+<tr>
+<td><code>reboot_after_upgrade</code></td>
+<td>计划里要求重启的<strong>主机数</strong>（已过机器级裁决）</td>
+<td>应为 0，或正好是你确实要重启的台数</td>
+</tr>
+<tr>
+<td><code>rollback_ready</code></td>
+<td>保留字段（回滚已停用）</td>
+<td>恒为 0</td>
+</tr>
+</tbody>
+</table>
+<h3 id="73-action">7.3 <code>action</code> 的五种取值</h3>
+<table>
+<thead>
+<tr>
+<th>action</th>
+<th>含义</th>
+<th>会不会刷写</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>UPGRADE</code></td>
+<td>计划刷写（<strong>不看版本高低</strong>：同版本重刷、降级重刷也算）</td>
+<td>✅ 会</td>
+</tr>
+<tr>
+<td><code>SKIP</code></td>
+<td>人工改为跳过（计划文件里改的；工具不会自动判它）</td>
+<td>❌ 不会</td>
+</tr>
+<tr>
+<td><code>BLOCK</code></td>
+<td>多命中歧义等硬问题，被拦下</td>
+<td>❌ 不会</td>
+</tr>
+<tr>
+<td><code>NO_MATCH</code></td>
+<td>找不到对应固件包；或点名的固件与设备身份对不上（型号冲突，如 9560-16i vs 9560-8i）</td>
+<td>❌ 不会</td>
+</tr>
+<tr>
+<td><code>UNSUPPORTED</code></td>
+<td>没有可用 Adapter（只读发现）</td>
+<td>❌ 不会</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong><code>UNSUPPORTED</code> 说的是"这次发现没有可刷写的 Adapter"，不是"这张卡不能刷"</strong>：
+<code>lspci</code> 能枚举到它只说明<strong>卡在位、PCIe 上联正常</strong> —— 与"能不能刷"是两个问题。
+判据一眼可分：<strong>看这台设备的 <code>adapter</code> 是不是 <code>PciFallback</code></strong>。</p>
+<p><code>PciFallback</code> 有<strong>两个成因</strong>，下一步动作完全相反（「日志」页会按本次扫描的真实错误码写清）：</p>
+<table>
+<thead>
+<tr>
+<th>扫描时 Adapter 报的码</th>
+<th>含义</th>
+<th>下一步</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TOOL_MISSING</code></td>
+<td>厂商 CLI 根本不在目标机（不在 <code>PATH</code>、也不在分发目录）</td>
+<td>点 <code>③ 固件及工具传送</code> 铺工具 → <code>① 扫描设备</code> 重扫</td>
+</tr>
+<tr>
+<td><code>DEVICE_NOT_FOUND</code></td>
+<td>工具<strong>在</strong>，但列设备 / 解析失败</td>
+<td>铺工具<strong>没用</strong> —— 看目标机上 <code>&lt;工具&gt; show all</code> 的原始输出</td>
+</tr>
+</tbody>
+</table>
+<p>「★ 一键升级」会自动补铺（见 §6.3 的 <code>①′</code>）；手动「① 扫描设备」会问一次要不要补铺。
+<strong>只有 <code>TOOL_MISSING</code> 会补</strong> —— 后者补了也认不出来。
+真正"没有实现"（产品表里的 PCIe Switch 等）也会落在这里，但那时 <code>adapter</code> 不是
+<code>PciFallback</code>，「日志」页会写"没有可刷写的 Adapter"。</p>
+<p>📌 <strong>型号识别本身不依赖厂商工具</strong>：只读探测跑 <code>lspci -nnDvmm</code>，靠四段
+<code>vendor:device:subvendor:subdevice</code> 定型号。缺的只是"当前固件版本"这一项 ——
+而那是刷写的前置。</p>
+<p><code>upgrade --plan</code> <strong>只执行 <code>action: UPGRADE</code> 的 Task</strong>。</p>
+<p>其余设备会被记录为对应状态并在报告中列明，全程不被刷写。</p>
+<p><strong>计划期判 <code>NO_MATCH</code> 的第二种情形</strong>（GUI 点名路径）：你选的那份固件与这台设备的<strong>身份对不上</strong>（设备类型 / PCI ID / 型号冲突）。判据与「固件及工具传送」同源 —— 所以"计划里排得进去的，一定送得出去"；若一条 <code>UPGRADE</code> 都排不出来，生成计划会<strong>直接报错并停下</strong>（一键升级也到此结束），不会等到执行阶段才失败。见 §3.4。</p>
+<p>⚠️ <strong>工具不会因为"版本已经一样"或"版本比目标高"而自动判 <code>SKIP</code> / <code>BLOCK</code></strong>：
+你选了目标版本，它就照刷。这类条目会在计划里带 <code>force_override</code>，
+用 <code>grep force_override plan.yaml</code> 就能把它们挑出来复核。</p>
+</blockquote>
+<h3 id="74-plan">7.4 单条 plan 明细的字段</h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host_id</code></td>
+<td>主机标识</td>
+</tr>
+<tr>
+<td><code>device_id</code></td>
+<td>设备唯一标识（由 BDF 派生）</td>
+</tr>
+<tr>
+<td><code>pci_address</code></td>
+<td>BDF，例如 <code>0000:3b:00.0</code></td>
+</tr>
+<tr>
+<td><code>serial</code></td>
+<td>序列号（可能为空）</td>
+</tr>
+<tr>
+<td><code>controller_alias</code></td>
+<td>厂商逻辑索引（<code>c0</code> / <code>p0</code> / <code>psw0</code> / <code>shca0</code>），<strong>仅展示</strong>，执行时会重新解析校验</td>
+</tr>
+<tr>
+<td><code>components</code></td>
+<td><strong>本条要刷的组件</strong>（有序：CPLD → 固件）。这是组件信息的<strong>唯一真源</strong>；<code>component</code> / <code>current_version</code> / <code>target_version</code> / <code>firmware_id</code> / <code>firmware_sha256</code> 是它的<strong>单组件只读视图</strong>（多组件时读出即报错，不静默挑一个）</td>
+</tr>
+<tr>
+<td><code>card_members</code></td>
+<td><strong>同一张卡上的全部控制器</strong>（含自己）。只有一个控制器时为空。执行期逐个核对版本，确保整卡都刷到位</td>
+</tr>
+<tr>
+<td><code>controller_mode</code></td>
+<td>RAID / IT / HBA</td>
+</tr>
+<tr>
+<td><code>current_version</code></td>
+<td>升级前版本</td>
+</tr>
+<tr>
+<td><code>target_version</code></td>
+<td>目标版本</td>
+</tr>
+<tr>
+<td><code>firmware_id</code></td>
+<td>匹配到的固件包 ID</td>
+</tr>
+<tr>
+<td><code>firmware_sha256</code></td>
+<td>固件包哈希（计划期锁定，执行期比对）</td>
+</tr>
+<tr>
+<td><code>action</code></td>
+<td>见上表</td>
+</tr>
+<tr>
+<td><code>reboot_after_upgrade</code></td>
+<td><strong>操作员的选择</strong>：本机全部设备升完后是否重启一次。执行期<strong>唯一</strong>的重启依据；<code>null</code>（老计划）视同"不重启"。⚠️ 两个机器级规则：① 重启<strong>每台机器各自独立</strong>（某台一收口就重启，不等其它机器）；② <strong>本机只要有一个产品选了「否」，整机都不重启</strong>（重启是整机动作，见 §6.5）</td>
+</tr>
+<tr>
+<td><code>power_cycle_after_upgrade</code></td>
+<td>本机是否要用<strong>断电冷启动</strong>（<code>chassis power cycle</code>）代替热重启。由固件声明 <code>power_cycle_required</code> + 操作员选「重启」共同决定；<strong>计划期盖章，执行期只读</strong></td>
+</tr>
+<tr>
+<td><code>ac_power_cycle_after_upgrade</code></td>
+<td>本机是否要<strong>等现场拔 AC</strong>（声明 <code>ac_power_cycle_required</code>）。为真时平台<strong>不下发任何命令</strong></td>
+</tr>
+<tr>
+<td><code>risk_level</code></td>
+<td>见 7.5</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>非 UPGRADE 时的原因（引用错误码，不是自由文本）</td>
+</tr>
+<tr>
+<td><code>force_override</code></td>
+<td>目标<strong>不高于</strong>设备现版本时的留痕，取值 <code>user-selected-target</code>（同版本重刷 / 降级刷写）。正常升级为 <code>null</code></td>
+</tr>
+<tr>
+<td><code>order_hint</code></td>
+<td>同主机内的执行顺序权重</td>
+</tr>
+</tbody>
+</table>
+<h3 id="75-risk_level">7.5 <code>risk_level</code> 三档</h3>
+<table>
+<thead>
+<tr>
+<th>等级</th>
+<th>什么时候是 high</th>
+<th>系统会怎么处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>high</code></td>
+<td>承载系统启动盘 / 需要重启 / 阵列健康非 Optimal</td>
+<td>台数计入执行前的一次性整体确认；排在同主机最后执行；报告中高亮</td>
+</tr>
+<tr>
+<td><code>medium</code></td>
+<td>启动盘状态采集失败（<code>unknown</code>）/ 跨版本差距 &gt; 1 个大版本</td>
+<td>正常执行，报告中单列</td>
+</tr>
+<tr>
+<td><code>low</code></td>
+<td>无需重启 / 版本差距 ≤ 1 个大版本</td>
+<td>正常执行</td>
+</tr>
+</tbody>
+</table>
+<h3 id="76">7.6 计划文件的可编辑边界</h3>
+<table>
+<thead>
+<tr>
+<th>可以改</th>
+<th>不可以改</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action</code>（<code>UPGRADE</code> ↔ <code>SKIP</code>）</td>
+<td><code>target_version</code></td>
+</tr>
+<tr>
+<td><code>scope</code></td>
+<td><code>firmware_id</code></td>
+</tr>
+<tr>
+<td></td>
+<td><code>pci_address</code></td>
+</tr>
+</tbody>
+</table>
+<p>改了身份类字段（<code>pci_address</code> / <code>firmware_id</code>）执行时会被一致性校验拦下（分别置 <code>STALE_PLAN</code> / <code>AMBIGUOUS_FIRMWARE_MATCH</code>）。<code>target_version</code> <strong>更不能改</strong> —— 真正决定刷哪个包的是 <code>firmware_id</code>，改它只会让报告里的"目标版本"与实刷结果对不上。</p>
+<p><strong>想改目标版本？正确做法是改固件仓库后重新 <code>plan</code>。</strong></p>
+<hr />
+<h2 id="8">第 8 章 状态、错误码与退出码</h2>
+<h3 id="81-task">8.1 Task 的生命周期</h3>
+<p>每个 Task（一张卡）大致经历：</p>
+<pre><code>PENDING（排队）
+   ↓
+PREFLIGHT（预检查）──✗──→ BLOCKED（硬阻断/软阻断未覆盖）
+   ↓
+BACKUP（备份现场 + 转储固件）──✗──→ BLOCKED
+   ↓
+UPLOAD（上传 + 远端哈希校验）──✗──→ ABORTED（未触碰设备）
+   ↓
+FLASH（刷写）
+   ↓
+VERIFY（重新发现 + 版本比对）
+   ↓
+├── 版本达标 ──────────────→ 成功
+└── 版本未达标 ────────────→ FAILED（保留真实失败原因）
+</code></pre>
+<p><strong>三个关键点</strong></p>
+<ol>
+<li><strong>刷写前失败 ≠ 失败</strong>。刷写前失败记为 <code>ABORTED</code> 或 <code>BLOCKED</code>，设备<strong>从未被写操作触碰</strong>，</li>
+</ol>
+<p>工具不会再动设备（没被改过的东西不需要恢复）。
+2. <strong>命令超时不等于失败</strong>。结果未知时，工具会先做"真相确认"（重新读版本），</p>
+<p>而不是仅凭超时就判失败。
+3. <strong>重启后失联 ≠ 升级失败</strong>。主机不可达是独立的分类，不能误判为升级失败。</p>
+<h3 id="82">8.2 错误码速查表</h3>
+<blockquote>
+<p>错误码是全平台的公共契约，日志、报告、CLI、退出码、告警都引用它，<strong>禁止自由文本</strong>。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>错误码</th>
+<th>含义</th>
+<th>级别</th>
+<th>报告分类</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SSH_CONNECT_FAILED</code></td>
+<td>SSH 连接失败</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>AUTH_FAILED</code></td>
+<td>认证失败</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>DEVICE_NOT_FOUND</code></td>
+<td>按稳定身份未找到设备</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>DEVICE_LOST</code></td>
+<td>刷写后设备从总线消失</td>
+<td>——</td>
+<td>Device Lost</td>
+</tr>
+<tr>
+<td><code>PCI_ID_MISMATCH</code></td>
+<td>PCI 身份与 Manifest 不符</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>AMBIGUOUS_FIRMWARE_MATCH</code></td>
+<td>命中多个 Manifest</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>NO_FIRMWARE_MATCH</code></td>
+<td>无匹配 Manifest</td>
+<td>——</td>
+<td>No Match</td>
+</tr>
+<tr>
+<td><code>COMPONENT_COMMAND_MISSING</code></td>
+<td>所选组件没有可用的刷写命令（产品表未声明）</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>UNSUPPORTED_DEVICE</code></td>
+<td>无对应 Adapter（只读发现）</td>
+<td>——</td>
+<td>Unsupported</td>
+</tr>
+<tr>
+<td><code>CONTROLLER_MODE_MISMATCH</code></td>
+<td>RAID/IT 模式不匹配</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>CONTROLLER_INDEX_DRIFT</code></td>
+<td>cIndex 两次解析不一致</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td>~~<code>VERSION_UNPARSABLE</code>~~</td>
+<td>~~版本串无法解析~~（<strong>已停用</strong>：读不到也照刷，报告里该字段留空）</td>
+<td>——</td>
+<td>——</td>
+</tr>
+<tr>
+<td><code>VERSION_CANONICAL_MISMATCH</code></td>
+<td>规范化相等但原始串不等（提示级）</td>
+<td>警告</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td><code>CONFIG_DRIFT</code></td>
+<td>配置拓扑与备份不一致</td>
+<td>硬</td>
+<td>Risk</td>
+</tr>
+<tr>
+<td><code>FW_MISSING</code></td>
+<td>目标固件缺失</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>FW_SHA256_MISMATCH</code></td>
+<td>固件哈希不符</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>TOOL_MISSING</code></td>
+<td>厂商工具不可用</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>COLD_BOOT_CHANNEL_UNAVAILABLE</code></td>
+<td>冷启动通道不可用（带外不可达且被控机无 ipmitool）</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td>~~<code>TOOL_VERSION_TOO_LOW</code>~~</td>
+<td>~~工具版本低于下限~~（<strong>已停用</strong>：工具版本不参与判定）</td>
+<td>——</td>
+<td>——</td>
+</tr>
+<tr>
+<td><code>TOOL_SHA256_MISMATCH</code></td>
+<td>下发工具副本哈希不符</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>PERM_DENIED</code></td>
+<td>权限不足</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><strong><code>ARRAY_DEGRADED</code></strong></td>
+<td>阵列降级/重建中（<strong>仅告警</strong>，不阻断）</td>
+<td><strong>警告</strong></td>
+<td>——</td>
+</tr>
+<tr>
+<td><strong><code>NO_SPACE</code></strong></td>
+<td>磁盘空间不足</td>
+<td><strong>软</strong></td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>TASK_CONFLICT</code></td>
+<td>本地存在冲突任务</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>LOCK_HELD</code></td>
+<td>目标机设备锁被占用</td>
+<td>硬（<strong>禁 force</strong>）</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>STALE_PLAN</code></td>
+<td>计划与实时硬件快照不一致</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>PRODUCT_COMMAND_DRIFT</code></td>
+<td>产品表的升级命令有下发点未采用（刷写前阻断）</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>BACKUP_FAILED</code></td>
+<td>状态/配置备份失败</td>
+<td>硬</td>
+<td>Blocked</td>
+</tr>
+<tr>
+<td><code>UPLOAD_VERIFY_FAILED</code></td>
+<td>远端哈希校验失败</td>
+<td>硬</td>
+<td>Aborted</td>
+</tr>
+<tr>
+<td><code>UPGRADE_COMMAND_FAILED</code></td>
+<td>刷写命令返回失败</td>
+<td>——</td>
+<td>Upgrade Failed</td>
+</tr>
+<tr>
+<td><code>COMMAND_TIMEOUT</code></td>
+<td>命令执行超时（结果未知）</td>
+<td>——</td>
+<td>Upgrade Failed</td>
+</tr>
+<tr>
+<td><code>REBOOT_TIMEOUT</code></td>
+<td>等待主机回环超时</td>
+<td>——</td>
+<td>Host Unreachable</td>
+</tr>
+<tr>
+<td><code>HOST_UNREACHABLE</code></td>
+<td>重启后主机不可恢复</td>
+<td>——</td>
+<td>Host Unreachable</td>
+</tr>
+<tr>
+<td><code>VERIFY_VERSION_MISMATCH</code></td>
+<td>升级后版本未达目标</td>
+<td>——</td>
+<td>Upgrade Failed</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>加粗</strong>的 <code>NO_SPACE</code> 是当前唯一会触发、且可用 <code>--force</code> 覆盖的软阻断码。
+名单里另有保留项 <code>ROLLBACK_NO_ARTIFACT</code>（回滚功能未启用，不会产生它）。
+<code>ARRAY_DEGRADED</code> 只是<strong>告警</strong>：不阻断，也不接受 <code>--force</code>（给了会被当非法参数拒绝）。</p>
+</blockquote>
+<h3 id="83-vs">8.3 硬阻断 vs 软阻断</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>硬阻断</th>
+<th>软阻断</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>能否用 <code>--force</code> 覆盖</td>
+<td>❌ <strong>任何参数下都不行</strong></td>
+<td>✅ 可以，但必须给 <code>--reason</code></td>
+</tr>
+<tr>
+<td>默认行为</td>
+<td><code>BLOCKED</code>，不进入升级</td>
+<td><code>BLOCKED</code>，需显式覆盖才继续</td>
+</tr>
+<tr>
+<td>典型例子</td>
+<td>身份不符、多命中歧义、计划过期、工具缺失、权限不足</td>
+<td>空间不足（<code>NO_SPACE</code>）</td>
+</tr>
+<tr>
+<td>是否留痕</td>
+<td>——</td>
+<td>Job 记录 + 设备日志<strong>双留痕</strong></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>阵列降级（<code>ARRAY_DEGRADED</code>）<strong>只记告警</strong>，既不在上表两列里，也不再拦路。</p>
+<p><code>LOCK_HELD</code>（设备锁被占用）是特殊的"硬阻断且明文禁止 force"。</p>
+<p>含义是：<strong>另一台主控正在刷这张卡</strong>。强行覆盖会导致两块主控同时写同一张卡。</p>
+</blockquote>
+<h3 id="84">8.4 退出码</h3>
+<table>
+<thead>
+<tr>
+<th>码</th>
+<th>含义</th>
+<th>常见于</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>成功</td>
+<td>全部命令</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>通用失败</td>
+<td>运行时异常、业务失败</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>参数误用</td>
+<td>参数写错、互斥参数同时给了</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>报告计数不守恒</td>
+<td><code>report</code></td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td>计划覆盖率低于阈值</td>
+<td><code>plan</code></td>
+</tr>
+<tr>
+<td><code>5</code></td>
+<td>存在需要人工介入的 CRITICAL 项</td>
+<td><code>report</code> / <code>upgrade</code></td>
+</tr>
+<tr>
+<td><code>130</code></td>
+<td>被中断（Ctrl+C）</td>
+<td>任意长命令</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>💡 <strong>在 CI/CD 里用退出码做判断</strong>：<code>4</code> 说明仓库/清单有问题，<code>5</code> 说明有人要去现场。</p>
+<p>别把这两个也当成"随便重试一下就好"。</p>
+</blockquote>
+<hr />
+<h3 id="85-14">8.5 预检项清单（14 项）</h3>
+<p>预检在<strong>刷写之前</strong>跑，逐项给结论。硬阻断不过 → 该 Task 直接 <code>BLOCKED</code>（设备未被写）；
+软阻断可以用 <code>--force</code> 覆盖（必须带 <code>--reason</code>）；告警只记一笔，流程照常。</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>检查项</th>
+<th>错误码</th>
+<th>级别</th>
+<th>拦的是什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>device_exists</code></td>
+<td><code>DEVICE_NOT_FOUND</code></td>
+<td>硬</td>
+<td>设备已不在（换卡 / 换槽位）</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>pci_identity</code></td>
+<td><code>PCI_ID_MISMATCH</code></td>
+<td>硬</td>
+<td>PCI 身份与 Manifest 不符</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>match_unambiguous</code></td>
+<td><code>AMBIGUOUS_FIRMWARE_MATCH</code></td>
+<td>硬</td>
+<td>同一组件内命中多份固件包</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>controller_mode</code></td>
+<td><code>CONTROLLER_MODE_MISMATCH</code></td>
+<td>硬</td>
+<td>RAID / IT 模式与固件包声明不符</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>firmware_exists</code></td>
+<td><code>FW_MISSING</code></td>
+<td>硬</td>
+<td>目标镜像文件不存在</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>firmware_sha256</code></td>
+<td><code>FW_SHA256_MISMATCH</code></td>
+<td>硬</td>
+<td>镜像哈希与 Manifest 不符</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>tool_exists</code></td>
+<td><code>TOOL_MISSING</code></td>
+<td>硬</td>
+<td>厂商工具不可用（只判存在与可用，<strong>不判版本</strong>）</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>cold_boot_channel</code></td>
+<td><code>COLD_BOOT_CHANNEL_UNAVAILABLE</code></td>
+<td>硬</td>
+<td>声明断电冷启动，但带外与被控机 KCS <strong>都</strong>发不出去</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>product_command</code></td>
+<td><code>PRODUCT_COMMAND_DRIFT</code></td>
+<td>硬</td>
+<td>产品表里配的刷写命令与实际下发的不一致</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>plan_consistency</code></td>
+<td><code>STALE_PLAN</code></td>
+<td>硬</td>
+<td>计划里的身份 / 哈希与实时快照不一致</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>device_lock</code></td>
+<td><code>LOCK_HELD</code></td>
+<td>硬（<strong>禁 force</strong>）</td>
+<td>目标机设备锁被另一台主控持有</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>array_health</code></td>
+<td><code>ARRAY_DEGRADED</code></td>
+<td><strong>告警</strong></td>
+<td>阵列降级 / 重建中（只记一笔，不拦）</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>disk_space</code></td>
+<td><code>NO_SPACE</code></td>
+<td><strong>软</strong></td>
+<td>目标机剩余空间不足</td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>task_conflict</code></td>
+<td><code>TASK_CONFLICT</code></td>
+<td>硬</td>
+<td>本地存在未闭环的冲突 Task（用 <code>job orphans</code> 解开）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>第 8 项只对「声明了断电冷启动」的设备生效</strong>：不需要冷启动的机器不会因为没配 BMC
+而被拦。<strong>第 11 项是唯一明文禁止 <code>--force</code> 的</strong>：那意味着另一台主控正在写同一张卡。
+⚠️ 工具<strong>版本</strong>不参与判定（只要存在且可用）；<code>TOOL_VERSION_TOO_LOW</code> 保留在错误码表里
+仅为解析历史报告。</p>
+</blockquote>
+<hr />
+<h2 id="9">第 9 章 产物在哪里</h2>
+<p>所有产物都在<strong>工作区根目录</strong>下。默认是 <code>config/</code> 的<strong>平级目录</strong> <code>workspace/</code>（即
+<code>&lt;settings 所在目录&gt;/../workspace</code>）—— 刻意不放进 <code>config/</code>：那里装的是随包配置模板，
+而工作区里是数据库、日志与<strong>回滚固件（不可再生）</strong>，混在一起既分不清归属，一次重建就会
+被连带换掉。命令行用 <code>--workspace</code> 可显式指定；交付目录里的 <code>FirmwareManager_v&lt;版本&gt;.exe</code>
+启动器已经把它指到 <code>FirmwareManager_v&lt;版本&gt;/workspace/</code>（顶层可见）。</p>
+<h3 id="91">9.1 主控侧目录结构</h3>
+<pre><code>workspace/
+├── firmware_manager.db                       # SQLite 数据库（真相源）
+├── logs/
+│   └── &lt;job_id&gt;/
+│       ├── job.log                           # 整个 Job 的主日志
+│       ├── progress.json                     # Job 级进度快照（原子写）
+│       ├── plan.yaml                         # 本次使用的计划副本（审计凭证）
+│       ├── summary.json / .csv / .html       # 报告副本
+│       └── &lt;host_id&gt;/
+│           ├── host.log                      # 该主机的日志
+│           └── &lt;device_id&gt;/
+│               ├── connect.log               # 建连与&quot;执行通道就绪&quot;（含工具探测）
+│               ├── discovery.log             # 发现
+│               ├── preflight.log             # 预检查
+│               ├── lock.log                  # 设备锁的获取与释放
+│               ├── backup.log                # 备份
+│               ├── upload.log                # 上传
+│               ├── pre_flash.log             # 刷写前的只读校验（cIndex 复校、型号绑定）
+│               ├── upgrade.log               # 刷写（只含真正在写设备的命令）
+│               ├── presence.log              # 刷写后的设备存在性探测（lspci）
+│               ├── verify.log                # 验证
+│               └── progress.json             # 设备级进度快照
+├── backup/
+│   └── &lt;job_id&gt;/&lt;host_id&gt;/&lt;device_id&gt;/
+│       ├── firmware.info                     # 固件信息
+│       ├── controller.txt                    # 控制器状态
+│       ├── config.txt                        # 配置拓扑
+│       ├── snapshot.meta                     # 快照元数据
+│       ├── running_fw.bin                    # 转储的运行固件
+│       └── running_fw.sha256                 # 上面那个文件的哈希
+└── reports/
+    └── &lt;job_id&gt;/
+        ├── summary.json                      # 机器消费
+        ├── summary.csv                       # Excel 打开
+        └── summary.html                      # 人看（推荐）
+</code></pre>
+<blockquote>
+<p>🔑 <strong>目录键永远是 <code>host_id</code> 和 <code>device_id</code>，绝不会是 IP 或 c0。</strong></p>
+<p>这是刻意的：主机改 IP、卡换槽位都不会让产物失联。</p>
+</blockquote>
+<h3 id="92">9.2 目标机侧目录结构</h3>
+<pre><code>/tmp/fwmanager/&lt;job_id&gt;/&lt;task_id&gt;/            # 上传白名单目录（路径由主控生成）
+/run/lock/fwmanager/&lt;host_id&gt;/&lt;device_id&gt;.lock/   # 设备互斥锁
+└── owner.meta                                # 锁的持有者信息
+</code></pre>
+<blockquote>
+<p>🧹 <code>/tmp/fwmanager/&lt;job_id&gt;/&lt;task_id&gt;/</code> 是<strong>临时目录</strong>：Task 升级成功后，主控会在整个 Job
+收尾（所有机器都跑完、重启后的收尾校验也做完）时<strong>自动删除</strong>它，并顺手收掉空的 Job 目录 ——
+无需人工清理。<strong>只删成功的 Task</strong>：失败 / 阻断的目录会保留下来供现场定位。因此 Job 跑完后，
+目标机上不会长期堆积本次的固件镜像与转储文件。</p>
+<p>清理是<strong>尽力而为</strong>：连不上 / 删不掉只在 <code>task_events</code> 里留一条 <code>REMOTE_CLEANUP</code> 审计事件，
+<strong>不会</strong>改任何 Task 的结果（升级已经成功，善后失败不能反过来把结论改坏）。
+清理发生在<strong>整个 Job 收尾</strong>（所有主机跑完、重启后收尾校验也做完），不是某张卡一成功就删 ——
+同机多张同型号卡会复用同一份远端镜像，提前删会让后续卡重传一遍。</p>
+<p>💡 锁目录建在<strong>目标机</strong>上，不是主控上。因为多台主控并存时 SQLite 互不可见，</p>
+<p>只有目标机侧的锁才能真正防止"两台主控同时刷同一张卡"。</p>
+<p>实际路径由 <code>settings.yaml</code> 的 <code>lock.root</code> 决定（仓库模板里是 <code>/tmp/fwmanager/locks</code>，</p>
+<p>代码默认值是 <code>/run/lock/fwmanager</code>）。</p>
+</blockquote>
+<h3 id="93">9.3 最该看的三个文件</h3>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>什么时候看</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reports/&lt;job_id&gt;/summary.html</code></td>
+<td><strong>任务结束后第一时间看这个</strong>。高亮所有高危项</td>
+</tr>
+<tr>
+<td><code>logs/&lt;job_id&gt;/&lt;host_id&gt;/&lt;device_id&gt;/progress.json</code></td>
+<td>任务进行中，想知道某张卡卡在哪一步</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="10">第 10 章 出问题了怎么办</h2>
+<h3 id="101">10.1 通用排查思路</h3>
+<pre><code>① 看退出码 → 判断是&quot;参数问题 / 覆盖率问题 / 人工介入&quot;哪一类
+      ↓
+② 看终端最后几行输出 → 通常直接写了原因
+      ↓
+③ 看 reports/&lt;job_id&gt;/summary.html → 哪些设备、什么错误码
+      ↓
+④ 看 logs/&lt;job_id&gt;/&lt;host_id&gt;/&lt;device_id&gt;/*.log → 具体是哪一步失败
+      ↓
+⑤ 对照 10.2 的表格找原因
+</code></pre>
+<h3 id="102">10.2 常见报错对照表</h3>
+<table>
+<thead>
+<tr>
+<th>报错 / 错误码</th>
+<th>大概率原因</th>
+<th>怎么处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i/--inventory 为必填</code></td>
+<td>忘了给清单</td>
+<td>加上 <code>-i inventory/hosts.yaml</code></td>
+</tr>
+<tr>
+<td><code>没有启用且被选中的主机可扫描</code></td>
+<td>清单里 <code>enabled</code> 全是 false，或 <code>--hosts</code> 选空了</td>
+<td>检查清单的 <code>enabled</code> 字段</td>
+</tr>
+<tr>
+<td><code>--hosts 指定的主机不在清单中或未纳管</code></td>
+<td>主机 ID 打错，或该主机 <code>enabled: false</code></td>
+<td>核对 ID 拼写</td>
+</tr>
+<tr>
+<td><code>SSH_CONNECT_FAILED</code></td>
+<td>网络不通 / 端口不对 / 目标机没开 SSH / 主机密钥变了</td>
+<td>报错原文里带了原因（超时 / 拒绝 / 密钥不一致）；先用 <code>ssh</code> 手动连一次确认</td>
+</tr>
+<tr>
+<td><code>AUTH_FAILED</code></td>
+<td>没提供凭据 / 凭据错</td>
+<td>设置 <code>FWMANAGER_&lt;主机ID&gt;_PASSWORD</code> 环境变量</td>
+</tr>
+<tr>
+<td><code>主机密钥与已记录的不一致</code></td>
+<td>目标机重装过系统 / 换过机器</td>
+<td>确认无误后删掉 <code>~/.fwmanager/known_hosts</code> 里那一行再重扫</td>
+</tr>
+<tr>
+<td><code>主机密钥未记录且策略为 strict</code></td>
+<td>设了 <code>security.host_key_policy: strict</code> 却没预置指纹</td>
+<td>在清单里加 <code>known_hosts_fingerprint</code>，或改回 <code>accept_new</code></td>
+</tr>
+<tr>
+<td><code>SSH 连接正常，但未发现任何 RAID/HBA 存储控制器</code></td>
+<td>机器上确实没有可升级的卡（虚拟机常见）</td>
+<td><strong>不需要传工具</strong>；确认清单里的机器对不对</td>
+</tr>
+<tr>
+<td><code>FW_MISSING</code> / 仓库加载失败</td>
+<td>固件文件不在 Manifest 声明的路径上</td>
+<td>核对 <code>manifest.yaml</code> 里的 <code>firmware.file</code></td>
+</tr>
+<tr>
+<td><code>MANIFESTS.sha256</code> 校验不过</td>
+<td>Manifest 被改过但没更新总表</td>
+<td>重新生成 <code>MANIFESTS.sha256</code></td>
+</tr>
+<tr>
+<td><code>TOOL_MISSING</code></td>
+<td>目标机上没有厂商工具（未安装、不在 PATH，分发目录里也没有）</td>
+<td>用「固件及工具传送」把工具送过去；工具<strong>只要求存在且可用</strong>，不比对版本</td>
+</tr>
+<tr>
+<td><code>PERM_DENIED</code></td>
+<td>账号权限不足</td>
+<td>用有 sudo 权限的账号，或配置受限 sudo</td>
+</tr>
+<tr>
+<td><code>NO_SPACE</code></td>
+<td>目标机 <code>/tmp</code> 或工作目录空间不足</td>
+<td>清理空间；确实够用可 <code>--force NO_SPACE --reason "..."</code></td>
+</tr>
+<tr>
+<td><code>ARRAY_DEGRADED</code></td>
+<td>阵列降级或正在重建（<strong>仅告警</strong>，不阻断刷写）</td>
+<td>刷写照常进行；<strong>建议</strong>先修阵列，或在维护窗口内操作</td>
+</tr>
+<tr>
+<td><code>LOCK_HELD</code></td>
+<td>另一台主控正在刷这张卡</td>
+<td><strong>等它结束</strong>。这个锁不允许强制覆盖</td>
+</tr>
+<tr>
+<td><code>STALE_PLAN</code></td>
+<td>计划生成后硬件<strong>身份</strong>变了（换卡 / 换槽位 / 仓库换包）。<strong>"设备当前版本变了"不触发</strong>（同一张卡的另一个控制器先刷完也不会误报）；<strong>同一张卡的多个控制器合并成一条任务</strong></td>
+<td>重新 <code>scan</code> + <code>plan</code></td>
+</tr>
+<tr>
+<td><code>CONTROLLER_INDEX_DRIFT</code></td>
+<td>逻辑索引在两次解析间漂移了（发现期 vs 下发前）</td>
+<td>检查是否有其它进程在操作卡；重新扫描</td>
+</tr>
+<tr>
+<td><code>COLD_BOOT_CHANNEL_UNAVAILABLE</code></td>
+<td>固件要求断电冷启动，但主控带外不通、被控机也没有 <code>ipmitool</code></td>
+<td>清单里补 <code>bmc_address</code> / BMC 凭据；或给目标机装 <code>ipmitool</code>。<strong>刷前就拦下了，设备没被写</strong></td>
+</tr>
+<tr>
+<td><code>COMPONENT_COMMAND_MISSING</code></td>
+<td>这个型号没有该组件的刷写命令（例如非 Linkdata 卡选 CPLD）</td>
+<td>换组件；或确认该厂商是否真支持 CPLD。<strong>不会静默按固件刷</strong></td>
+</tr>
+<tr>
+<td><code>PRODUCT_COMMAND_DRIFT</code></td>
+<td>产品表里的命令模板与实际下发点不一致（改过 <code>upgrade_command</code>？）</td>
+<td>核对产品表那一行；写坏了那行会被整行跳过并在日志里点名</td>
+</tr>
+<tr>
+<td><code>TASK_CONFLICT</code></td>
+<td>本地还有未闭环的残迹 Task（上次被强杀）</td>
+<td><code>job orphans</code> 先看，确认后 <code>--apply</code> 闭环；或用 <code>job recover</code></td>
+</tr>
+<tr>
+<td>状态长时间停在「等待AC掉电」</td>
+<td>工具还没观测到主机离线（电没断，或断的不是全部 AC 输入）</td>
+<td>确认整机断电；等拔电预算默认 3600 秒（60 分钟，<code>timeout.ac_power_off_timeout</code>），超时会以 <code>HOST_UNREACHABLE</code> 收口</td>
+</tr>
+<tr>
+<td>状态停在「等待系统启动」</td>
+<td>已确认断电，正在等它回环上电</td>
+<td>去合闸 / 上电；第二段预算重新起算 <code>reboot_timeout</code>（默认 900 秒 = 15 分钟）</td>
+</tr>
+<tr>
+<td>传送报「传输中被提前关闭」并重试</td>
+<td>链路抖动（VPN / 无线 / 跨楼）打断了大文件传输</td>
+<td>工具会自动重连重试（默认 3 次尝试）；仍失败就看剩余空间与权限</td>
+</tr>
+<tr>
+<td>退出码 4</td>
+<td>匹配率低于阈值</td>
+<td>检查固件仓库是否放错、型号是否收录</td>
+</tr>
+<tr>
+<td>退出码 3</td>
+<td>报告计数不守恒</td>
+<td><strong>这是缺陷，请反馈</strong>，不要忽略</td>
+</tr>
+</tbody>
+</table>
+<h3 id="103">10.3 三种必须人工介入的场景</h3>
+<p>这三种情况工具<strong>不会</strong>自己乱来，会在报告中列为 CRITICAL，并给出建议命令：</p>
+<table>
+<thead>
+<tr>
+<th>最终态</th>
+<th>含义</th>
+<th>你要做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DEVICE_LOST</code></td>
+<td>刷写后设备从 PCI 总线消失</td>
+<td>现场检查卡是否松动/损坏；工具已重试 rescan</td>
+</tr>
+<tr>
+<td><code>HOST_UNREACHABLE</code></td>
+<td>升级收尾时主机连不上：重启后未回环，<strong>或</strong>（选了重启但）建连失败以至于没能重启</td>
+<td>先看错误码：带 <code>REBOOT_TIMEOUT</code> 的是重启后没回来 → 走带外管理（BMC/IPMI）或现场介入；带 <code>SSH_CONNECT_FAILED</code> 的是<strong>根本没下发过重启</strong>，修好网络后用「校验版本」确认固件是否已达标（flash 已成功返回）</td>
+</tr>
+<tr>
+<td><code>CONFIG_DRIFT</code></td>
+<td>升级后配置拓扑与备份不一致</td>
+<td>人工比对 <code>config.txt</code>，恢复配置</td>
+</tr>
+</tbody>
+</table>
+<p><strong>报告里会给你"一跳信息"</strong>——BDF、错误码、被覆盖的软阻断及操作人。</p>
+<p>拿到报告就能直接开工，不用再回查数据库和日志目录。</p>
+<h3 id="104">10.4 主控崩溃后怎么恢复</h3>
+<p>不用担心，工具是<strong>无状态依赖</strong>的：</p>
+<ol>
+<li>主控崩溃后，SQLite 里保留了 Job / Task 的持久状态。</li>
+<li>重新启动后，工具会<strong>重新扫描硬件真实状态</strong>（不依赖内存）。</li>
+<li>结合数据库里的持久态，判定每个 Task 该继续还是该转人工。</li>
+</ol>
+<p>你要做的是两步：</p>
+<ol>
+<li><code>fwmanager job recover &lt;JOB-ID&gt; -i inventory/hosts.yaml</code> —— <strong>先只看判定</strong>：
+   它重新发现硬件读真实版本、逐 Task 判定「算成功 / 该中止」，并接管本机遗留的陈旧锁；</li>
+<li>认可判定后加 <code>--apply</code> 落库，再 <code>job show</code> 看最终态。</li>
+</ol>
+<blockquote class="warn">
+<p>⚠️ <strong>别直接重跑 <code>upgrade</code></strong>：没闭环的 Task 会以 <code>TASK_CONFLICT</code> 把你挡住。
+先用 <code>job orphans</code> 看残迹（<code>--stale-minutes</code> 默认 60，调小会误伤正在慢执行的 Job）。
+⚠️ <code>recover</code> <strong>不会替你重刷</strong>：判定为「未达目标」的设备仍要走一次新的 <code>plan</code> + <code>upgrade</code>。</p>
+</blockquote>
+<hr />
+<h2 id="11_1">第 11 章 生产环境标准作业流程</h2>
+<h3 id="111">11.1 十步流程</h3>
+<pre><code>① 导入服务器 Inventory 清单
+      ↓
+② 执行 scan 设备发现
+      ↓
+③ 固件匹配生成 UpgradePlan
+      ↓
+④ 人工审核计划，调整升级范围，dry-run 确认风险
+      ↓
+⑤ Canary 小批量试点升级
+      ↓
+⑥ 试点结果确认
+      ↓
+⑦ 大批量执行升级任务
+      ↓
+⑧ 完整链路：预检查 → 备份 → 上传 → 升级 → 验证
+      ↓
+⑨ 全部结束后，执行最终 scan 确认硬件真实状态
+      ↓
+⑩ 输出 Job 报告，重点处理高危失败设备，人工介入
+</code></pre>
+<p><strong>核心原则</strong></p>
+<blockquote>
+<p>先发现，再匹配；先规划，再升级；先校验，再执行；</p>
+<p>升级后必须重新发现验证；升级失败必须人工介入，<strong>禁止无限自动重试</strong>。</p>
+</blockquote>
+<h3 id="112-canary">11.2 Canary 灰度分批</h3>
+<p>不要一上来就刷 100 台。推荐：</p>
+<pre><code class="language-bash"># 第一批：1 台，验证全链路
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware \
+  --hosts srv001
+
+# 观察报告，确认成功且无异常
+fwmanager report --job &lt;JOB-ID&gt;
+
+# 第二批：5 台
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware \
+  --hosts srv002,srv003,srv004,srv005
+
+# 第三批：全量
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware
+</code></pre>
+<blockquote>
+<p>💡 灰度期间建议把 <code>execution.keep_going</code> 设为 <code>false</code>，</p>
+<p>这样一台出问题就会停下来，不会连累后续。</p>
+</blockquote>
+<h3 id="113">11.3 上线前检查清单</h3>
+<p>打印出来逐项打勾：</p>
+<ul>
+<li>[ ] 清单里每台主机的 <code>id</code> 唯一、<code>address</code> 可达</li>
+<li>[ ] 凭据通过环境变量提供，<strong>没有</strong>明文写在清单里</li>
+<li>[ ] 主机密钥：要么已在清单里预置 <code>known_hosts_fingerprint</code>（涉密环境建议 <code>strict</code>），</li>
+</ul>
+<p>要么确认接受默认的 <code>accept_new</code>（首次记录、之后严格比对）
+- [ ] 固件仓库同时包含<strong>当前在役版本</strong>和<strong>目标版本</strong>
+- [ ] <code>MANIFESTS.sha256</code> 是最新的
+- [ ] 每个 <code>manifest.yaml</code> 的 <code>sha256</code> 字段与实际文件一致
+- [ ] <code>plan</code> 的匹配率 ≥ 阈值
+- [ ] 已用 <code>--dry-run</code> 完整演练过一次
+- [ ] 已确认维护窗口，业务方知情
+- [ ] 执行前一次性确认已看清高风险设备台数（重启类 / 启动盘）
+- [ ] 知道出问题后怎么找报告、怎么处理失败设备</p>
+<hr />
+<h2 id="12_1">第 12 章 安全红线</h2>
+<h3 id="121">12.1 凭据</h3>
+<table>
+<thead>
+<tr>
+<th>规则</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>❌ 不要明文写密码到清单</td>
+<td>用环境变量 <code>FWMANAGER_&lt;主机ID&gt;_PASSWORD</code></td>
+</tr>
+<tr>
+<td>❌ 不要把私钥文本写进任何产物</td>
+<td>用 <code>private_key_path</code> 指向本地文件</td>
+</tr>
+<tr>
+<td>✅ 私钥文件权限设为 <code>600</code></td>
+<td>Linux：<code>chmod 600 ~/.ssh/id_rsa</code></td>
+</tr>
+<tr>
+<td>✅ BMC 凭据只填<strong>环境变量名</strong></td>
+<td><code>bmc_credentials_env: BMC_SRV001</code>，不是密码本身</td>
+</tr>
+<tr>
+<td>✅ 工具会自动脱敏</td>
+<td>日志与报告中匹配 <code>password</code>/<code>passphrase</code>/<code>key</code> 的内容会变成 <code>***</code></td>
+</tr>
+</tbody>
+</table>
+<p>如果确有必要追加脱敏规则，在 <code>settings.yaml</code> 里：</p>
+<pre><code class="language-yaml">security:
+  extra_redact_patterns:
+    - &quot;(?i)mycompany_secret_\\S+&quot;
+</code></pre>
+<h3 id="122">12.2 不可越过的边界</h3>
+<p>这些是<strong>设计上就不允许</strong>的操作，不是"暂时没做"：</p>
+<table>
+<thead>
+<tr>
+<th>边界</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>硬阻断不可 <code>--force</code></td>
+<td>身份不符 / 多命中歧义 / 计划过期意味着"你可能刷错卡"</td>
+</tr>
+<tr>
+<td><code>LOCK_HELD</code> 不可 <code>--force</code></td>
+<td>强行覆盖 = 两块主控同时写同一张卡</td>
+</tr>
+<tr>
+<td>刷写中不可中断</td>
+<td>打断刷写会把设备留在不可用状态</td>
+</tr>
+<tr>
+<td>固件只能落在白名单目录</td>
+<td>防止 TOCTOU：<code>/tmp</code> 里的文件可能被别的进程改写</td>
+</tr>
+<tr>
+<td>逻辑索引不能当身份（<code>c0</code> / <code>p0</code> / <code>psw0</code> / <code>shca0</code>）</td>
+<td>插拔后编号会漂移，会导致"以为刷了 A 卡、实际刷了 B 卡"</td>
+</tr>
+</tbody>
+</table>
+<h3 id="123">12.3 三个"永远不要"</h3>
+<blockquote class="warn">
+<p>⚠️ <strong>永远不要</strong>跳过 <code>scan</code> + <code>plan</code> 直接升级。</p>
+<p>⚠️ <strong>永远不要</strong>把 <code>cleanup --apply</code> 当成日常清理随手执行——它删掉的备份可能是唯一的恢复依据。</p>
+</blockquote>
+<hr />
+<h2 id="13_1">第 13 章 功能逻辑与注意点（逐功能）</h2>
+<blockquote>
+<p>这一章回答<strong>「它为什么这么做」</strong>。操作步骤见第 4~6 章；这里只讲每个功能的
+<strong>输入 → 判据 → 输出</strong>，以及<strong>最容易踩的地方</strong>。按需查阅，不必通读。</p>
+<p>全章的一句话前提：<strong>CLI 与 GUI 共用同一份内核</strong>（发现 / 匹配 / 计划 / 预检 / 执行 / 报告
+完全一致），所以这里讲的所有逻辑，两个入口都成立。</p>
+</blockquote>
+<h3 id="131">13.1 全景：一次升级到底做了什么</h3>
+<pre><code>主机清单 + 固件仓库 + 产品表
+        │
+        ▼
+① 发现 ── 只读；产出「设备 + 当前版本 + 身份」
+        │
+        ▼
+② 匹配 ── 按身份找唯一固件包（按组件分区）
+        │
+        ▼
+③ 计划 ── 动作判定 + 范围收窄 + 机器级重启裁决 + 同卡合并 → plan.yaml（唯一依据）
+        │
+        ▼
+④ 预检 ── 14 项；硬阻断拦下（设备未被写）
+        │
+        ▼
+⑤ 备份 ── 现场快照 + 转储运行固件
+        │
+        ▼
+⑥ 上传 ── 落到白名单目录；上传后校验远端哈希
+        │
+        ▼
+⑦ 刷写 ── 下发前再算一次哈希（防 TOCTOU）
+        │
+        ▼
+⑧ 验证 ── 重新发现 + 逐控制器比对版本（同卡兄弟一起验）
+        │
+        ▼
+⑨ 报告 ── 12 类统计、计数守恒；列出「待人工处置」
+        │
+        ▼
+⑩ 清理 ── 删成功 Task 的目标机临时目录（失败目录保留）
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>读什么</th>
+<th>写什么</th>
+<th>失败会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>发现</td>
+<td>目标机硬件（<code>lspci</code> / 厂商 CLI）</td>
+<td>数据库设备表</td>
+<td>只影响这一次扫描，不写设备</td>
+</tr>
+<tr>
+<td>匹配</td>
+<td>仓库 Manifest + 产品表</td>
+<td>内存里的匹配结果</td>
+<td><code>NO_MATCH</code> / <code>BLOCK</code>，不刷</td>
+</tr>
+<tr>
+<td>计划</td>
+<td>匹配结果 + 操作员选择</td>
+<td><code>plan.yaml</code></td>
+<td>生成失败会直接报错停下</td>
+</tr>
+<tr>
+<td>预检</td>
+<td>实时设备 + 计划</td>
+<td>预检报告</td>
+<td>硬阻断 → <code>BLOCKED</code>（设备未被写）</td>
+</tr>
+<tr>
+<td>备份</td>
+<td>设备状态 / 运行固件</td>
+<td><code>backup/&lt;job&gt;/&lt;host&gt;/&lt;device&gt;/</code></td>
+<td><code>BACKUP_FAILED</code>，不刷</td>
+</tr>
+<tr>
+<td>上传</td>
+<td>本地镜像</td>
+<td>目标机白名单目录</td>
+<td><code>UPLOAD_VERIFY_FAILED</code> → <code>ABORTED</code>（未触碰设备）</td>
+</tr>
+<tr>
+<td>刷写</td>
+<td>计划锁定的包</td>
+<td>设备固件</td>
+<td>越过刷写边界后失败 → <code>FAILED</code>，<strong>人工处置</strong></td>
+</tr>
+<tr>
+<td>验证</td>
+<td>设备真实版本</td>
+<td>报告 / 日志</td>
+<td><code>VERIFY_VERSION_MISMATCH</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h3 id="132-scan-1">13.2 设备发现（<code>scan</code> / 「① 扫描设备」）</h3>
+<p><strong>输入</strong>：主机清单（<code>enabled=true</code> 的主机）+ 可选的产品收窄。</p>
+<p><strong>判据与步骤</strong>：</p>
+<ol>
+<li><strong>先探 TCP 再连 SSH</strong>：批次开跑前做一轮 TCP 端口探测（2 秒上限），端口压根不通的
+   主机直接标「不可达」，不再各等一次 15 秒建连超时。</li>
+<li><strong>SSH 主机密钥按 TOFU 处理</strong>：首次记录到 <code>~/.fwmanager/known_hosts</code> 并提醒，
+   之后严格比对；不一致立刻拒绝（<code>strict</code> 策略要求先预置指纹）。</li>
+<li><strong>一次 <code>lspci -nnDvmm</code> 预筛</strong>：先看这台机器上实际插着哪几类设备，不在场的类型
+   <strong>整族跳过</strong>；同时用四段 PCI 身份（<code>vendor:device:subvendor:subdevice</code>）定型号。</li>
+<li><strong>每个厂商工具只问一遍</strong>：<code>storcli64</code> 被 RAID 与 HBA 共用、<code>ps3cli</code> 被
+   RAID / HBA / Switch 共用 —— 一次扫描里按工具名缓存探测结果。</li>
+<li><strong>多个 Adapter 并发探测</strong>（上限 4），但结果<strong>按固定顺序聚合</strong> ——
+   同一台机器两次扫描必须得到完全一样的设备列表。</li>
+<li><strong>失败要分级</strong>：<code>SSH_CONNECT_FAILED</code>（连不上）/ <code>AUTH_FAILED</code>（账号密码）/
+   <code>TOOL_MISSING</code>（工具不在）/ <code>DEVICE_NOT_FOUND</code>（工具在、认不出设备）/
+   「机器上确实没有存储控制器」。<strong>下一步动作完全不同</strong>，界面上分两列展示。</li>
+</ol>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>收窄是全局的</strong>：选了型号，就只探这些型号会用到的工具；不选才是全类型搜索。</li>
+<li><strong>预筛有三条 fail-open 兜底</strong>：调用方自己收窄到 1 个 Adapter 时不预筛、<code>lspci</code> 没跑通
+  时不预筛、一行候选都没解析出来时不预筛 —— 宁可多扫一轮，也绝不静默漏设备。</li>
+<li><strong>只读发现拿不到「当前固件版本」</strong>：那是刷写的前置，需要厂商 CLI。所以"能认出卡"
+  和"能刷这张卡"是两件事。</li>
+<li><strong>扫描期单条命令上限是 <code>timeout.discovery_timeout</code>（默认 60 秒）</strong>，不是刷写用的
+  1800 秒。某个厂商 CLI 挂住时，整次扫描最多等 60 秒，不会干等半小时。</li>
+<li>发现结果<strong>自动入库</strong>（只增不删），所以"这台机器已经下架了"仍会留在设备表里 ——
+  计划与分发都用"本次扫描可达"作判据把它排除。</li>
+</ul>
+<hr />
+<h3 id="133">13.3 型号识别：不依赖厂商工具</h3>
+<p><strong>输入</strong>：<code>lspci -nnDvmm</code> 的四段 PCI 身份。</p>
+<p><strong>判据（逐级收窄，越靠前越权威）</strong>：</p>
+<ol>
+<li><strong>固件 Manifest 的 <code>identity.pci</code></strong>（厂商自己声明的，最权威）；</li>
+<li><strong><code>config/products.yaml</code> 的 <code>pci_ids</code></strong>（人工登记，支持四段式子系统的写法）；</li>
+<li><strong>内置 PCI 表</strong>（只给"家族/类型"，<strong>不猜型号</strong>）。</li>
+</ol>
+<p>同一个 <code>vendor:device</code> 下有多款型号时，按<strong>子系统精度择优</strong>：子系统全对 4 分、
+只对 subvendor 3 分、只对 <code>vendor:device</code> 2 分、未命中 0 分；<strong>同分保持表内顺序</strong>。</p>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>设备报全了子系统、却与表里每条声明都冲突 → 留空，不猜</strong>。宁可让「厂商 / 型号」
+  那一列空着，也不拿候选里的第一个型号顶上（顶着假型号进计划 = 照着错名字刷）。</li>
+<li><strong>填错子系统比不填更糟</strong>：声明了子系统的行，对不上时会被判"不是这张卡"而<strong>让位</strong>给
+  同 ID 的另一行。拿不准就先留空。</li>
+<li><strong>型号写法差异是容忍的</strong>（<code>MegaRAID 9560-8i 4GB</code> ≈ <code>9560-8i</code>）；差异大到认不出时，
+  给产品表那一行加 <code>aliases</code>。</li>
+<li><strong>同一个 <code>vendor:device</code> 覆盖多款型号</strong>（如 9560-16i / 9560-8i）时，正确解法是补子系统，
+  不是调表内顺序。</li>
+<li>产品表<strong>只由人工编辑</strong>；工具只做两件自动事：首次播种（表不存在时）、PCI ID 回填。</li>
+</ul>
+<hr />
+<h3 id="134">13.4 固件匹配与动作判定</h3>
+<p><strong>输入</strong>：设备身份 + 仓库里全部 Manifest（<strong>先按组件分区</strong>：固件与 CPLD 各自匹配）。</p>
+<p><strong>判据（优先级级联，不是加权求和）</strong>：PCI 全等（含子系统）→ PCI 前三段 →
+board_id / PSID → 型号串 → 控制器模式。逐级收窄，<strong>只在同一组件内判歧义</strong>。</p>
+<p><strong>动作判定只有四条出口</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>情形</th>
+<th>动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>没有<strong>可刷写</strong>的 Adapter（含 <code>PciFallback</code> 只读发现）</td>
+<td><code>UNSUPPORTED</code></td>
+</tr>
+<tr>
+<td>一份都没匹配上，或点名的固件与设备身份对不上（型号冲突）</td>
+<td><code>NO_MATCH</code></td>
+</tr>
+<tr>
+<td>同一组件内命中<strong>多份</strong></td>
+<td><code>BLOCK</code> + <code>AMBIGUOUS_FIRMWARE_MATCH</code></td>
+</tr>
+<tr>
+<td>其余</td>
+<td><code>UPGRADE</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>不做版本比较</strong>：同版本重刷、降级刷写都照刷。目标不高于现版本时
+  在计划里写 <code>force_override: user-selected-target</code> 留痕，事后可 <code>grep</code> 出来复核。</li>
+<li><strong><code>SKIP</code> 只来自人工</strong>（界面设备页 / 手工改计划文件）；工具从不自动判 <code>SKIP</code>。</li>
+<li><strong><code>UNSUPPORTED</code> ≠ <code>NO_MATCH</code></strong>：前者是"解析不出可刷写 Adapter"，后者是"认得出卡、
+  仓库里没有它的包 / 点名的包对不上"。两者下一步动作不同（铺工具 vs 补固件包）。</li>
+<li><strong>计划里排得进去的，必须送得出去</strong>：点名路径用的是与「固件及工具传送」<strong>同一份判据</strong>，
+  所以不会出现"计划说要刷、传送却说没东西可送"。</li>
+</ul>
+<hr />
+<h3 id="135-planyaml">13.5 计划（<code>plan.yaml</code>）：唯一依据</h3>
+<p><strong>输入</strong>：匹配结果 + 操作员选择（目标版本 / 是否重启 / 组件）。</p>
+<p><strong>生成顺序（顺序即语义，不能调）</strong>：</p>
+<ol>
+<li>逐设备出条目（动作判定、风险分级、排序权重）；</li>
+<li><strong>范围收窄</strong>（产品点名 / <code>--include</code> / <code>--exclude</code> / 主机子集）；</li>
+<li><strong>机器级重启裁决</strong>（同机只要一个产品选「否」，整机不重启）；</li>
+<li><strong>同卡多控制器合并</strong>（一张物理卡只留一条任务）；</li>
+<li><code>summary</code> 汇总（按<strong>设备数</strong>加权，不是按条目数）；</li>
+<li>落盘：写<strong>内容指纹</strong>（<code>firmware_repo_hash</code>）与<strong>快照指纹</strong>（<code>snapshot_hash</code>）。</li>
+</ol>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong><code>plan_version: 2</code></strong>：2 起条目用 <code>components</code> 表达"刷哪几个组件"；
+  <code>component</code> / <code>current_version</code> / <code>target_version</code> / <code>firmware_id</code> / <code>firmware_sha256</code>
+  是它的<strong>单组件只读视图</strong>（多组件时读出即报错）。1 的老计划仍可执行。</li>
+<li><strong>可编辑边界</strong>：只能改 <code>action</code>（<code>UPGRADE</code> ↔ <code>SKIP</code>）与 <code>scope</code>；
+  改 <code>target_version</code> / <code>firmware_id</code> / <code>pci_address</code> 会在执行前被一致性校验拦下。</li>
+<li><strong>执行前一致性校验比的是身份与哈希</strong>，不是版本（版本变化不再触发 <code>STALE_PLAN</code>）。</li>
+<li><strong>切换「升级组件」会作废已生成的计划</strong> —— 条目上盖的是旧组件，必须重新生成。</li>
+<li>计划里不含账号密码与仓库路径，所以 <code>upgrade --plan</code> <strong>仍要求</strong> <code>-i</code> 与 <code>--firmware</code>。</li>
+</ul>
+<hr />
+<h3 id="136">13.6 同一张物理卡的多控制器：合并成一条任务</h3>
+<p><strong>为什么</strong>：一张卡的两个控制器（如 <code>81:00.0</code> / <code>81:00.1</code>）共享一颗芯片，<strong>固件整卡生效</strong>。
+拆成两条任务会导致"前一条刷完复位，后一条的计划基线被改"，进而误报计划过期。</p>
+<p><strong>判据（满足任一即视为同一张卡）</strong>：</p>
+<ol>
+<li><strong>同 host + 同 PCI 设备</strong>：<code>pci_address</code> 去掉 function 的前三段相同（硬件事实，零误判）；</li>
+<li><strong>同 host + 序列号相同 + <code>vendor:device</code> 相同</strong>（覆盖一块卡跨多个 PCI 设备的多芯片卡）。</li>
+</ol>
+<p><strong>判不出来就不合并</strong>（保守）：漏合并只是退回旧行为，误合并会让另一张卡<strong>静默漏刷</strong>。</p>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>合并后只刷主控制器（逻辑索引最小的那个），但验证全部成员</strong>：厂商"整卡生效"是
+  <strong>行为</strong>不是<strong>保证</strong>；成员没跟上会以 <code>VERIFY_VERSION_MISMATCH</code> <strong>可见地</strong>失败，
+  而不是"报告说成功、另一个控制器还停在旧版本"。</li>
+<li><strong>两张独立同型号卡（不同插槽、不同序列号）不会被合并</strong> —— 那是两条任务。</li>
+<li><strong>网卡的双端口也会被合并</strong>（同 PCI 设备）。若某型号两端口固件独立，会以校验失败
+  的形式暴露出来，不会静默漏刷。</li>
+<li>聚合口径一律取<strong>最保守</strong>：风险取最坏、排序取最后、重启取"任一需要"。</li>
+</ul>
+<hr />
+<h3 id="137-cpld">13.7 组件：固件 / CPLD / 两者同升</h3>
+<p><strong>逻辑</strong>：</p>
+<ul>
+<li><code>manifest.yaml</code> 的 <code>component</code>（<code>firmware</code> / <code>cpld</code>）决定这份包属于哪个组件；
+  匹配<strong>只在同一组件内</strong>判歧义，所以固件包与 CPLD 包可以共存。</li>
+<li>计划条目里 <code>components</code> <strong>有序</strong>：<code>cpld</code> 在前、<code>firmware</code> 在后；<strong>一条条目</strong>同时
+  表达两个组件的意图（不拆成两条任务，目录键 / 设备锁 / 报告行键都不变）。</li>
+<li>刷写命令来源：<code>products.yaml</code> 的 <code>cpld_upgrade_command</code> / <code>upgrade_command</code>
+  → 留空则用 Adapter 内置模板。两个键<strong>独立</strong>，绝不共用一个。</li>
+<li>同升的执行顺序<strong>固定</strong>：先 CPLD、再固件，中间<strong>不复位</strong>，最后只激活一次。</li>
+</ul>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>上传时先选组件、再选文件</strong>：CPLD 包若按固件入库，「CPLD 目标版本」列永远看不到它，
+  升级时还会按固件口径刷 —— 这是<strong>刷错区</strong>。</li>
+<li><strong>只有声明了 CPLD 能力的厂商/型号能选</strong>（当前是 Linkdata <code>ps3cli</code>）；否则计划期
+  <code>COMPONENT_COMMAND_MISSING</code> 阻断，不会静默按固件刷。</li>
+<li><strong>半途失败不自动回滚</strong>：CPLD 成功、固件失败 → 消息写明"CPLD 已刷、固件未刷"；
+  CPLD 失败 → 后续组件<strong>不下发</strong>刷写命令。两种情况都需人工处置。</li>
+<li><strong>CPLD 要掉电冷启动才生效</strong>：普通重启不算生效（见 §13.8）。</li>
+</ul>
+<hr />
+<h3 id="138-ac">13.8 生效方式：热生效 / 重启 / 断电冷启动 / AC 完全掉电</h3>
+<p><strong>两个不同的问题，别混</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>由谁回答</th>
+<th>存在哪</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>要不要重启这台机器</strong></td>
+<td><strong>操作员</strong>在第 2 步选（CLI <code>--reboot</code> / <code>--reboot-for</code>）</td>
+<td>计划条目 <code>reboot_after_upgrade</code></td>
+</tr>
+<tr>
+<td><strong>刷完怎么才算生效</strong></td>
+<td><strong>固件自己声明</strong>（Manifest 的 <code>activation</code>）</td>
+<td><code>power_cycle_after_upgrade</code> / <code>ac_power_cycle_after_upgrade</code></td>
+</tr>
+</tbody>
+</table>
+<p>四种生效方式：</p>
+<table>
+<thead>
+<tr>
+<th>生效方式</th>
+<th>刷完怎么生效</th>
+<th>平台会做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hot_apply</code></td>
+<td>立即生效</td>
+<td>什么都不做</td>
+</tr>
+<tr>
+<td><code>reboot_required</code></td>
+<td>普通重启</td>
+<td>下发 <code>shutdown -r</code>（操作员选了「重启」时）</td>
+</tr>
+<tr>
+<td><code>power_cycle_required</code></td>
+<td><strong>断电冷启动</strong></td>
+<td>带外下发 <code>chassis power cycle</code>（pyghmi 优先 → <code>ipmitool</code> → 被控机 KCS 兜底）</td>
+</tr>
+<tr>
+<td><code>ac_power_cycle_required</code></td>
+<td><strong>AC 完全掉电</strong></td>
+<td><strong>不下发任何命令</strong>，等现场拔电再上电</td>
+</tr>
+</tbody>
+</table>
+<p><strong>执行逻辑</strong>：</p>
+<ul>
+<li><strong>重启是逐机独立的</strong>：某台机器的全部设备一收口就重启它，不等别的机器；
+  机器之间并行，机器内部只重启一次。</li>
+<li><strong>机器级裁决</strong>：同机只要有一个产品选「否」，整机都不重启（裁决在计划期做，
+  执行期装配 Task 时<strong>再判一次</strong>，防手工改过的老计划绕过）。</li>
+<li><strong>AC 的两段预算</strong>：先给 <code>timeout.ac_power_off_timeout</code>（默认 3600 秒 = 60 分钟）等<strong>观测到
+  主机离线</strong>；确认离线后<strong>重新起算满额</strong> <code>timeout.reboot_timeout</code>（默认 900 秒 = 15 分钟）
+  等回环上电（最坏约 75 分钟）。一直在线就按超时收口。</li>
+<li><strong>冷启动通道预检</strong>：声明 <code>power_cycle_required</code> 的设备，主控带外读得到<strong>或</strong>被控机有
+  <code>ipmitool</code>，否则刷写前就阻断 <code>COLD_BOOT_CHANNEL_UNAVAILABLE</code>。</li>
+<li><strong>带外下发有界重试</strong>：只对"确定没生效"的失败重发（最多 3 次）；<strong>可能已生效</strong>的
+  （命令已上路、回包丢了）绝不重发 —— 那会把一次冷启动做成两次掉电。</li>
+</ul>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>操作员选「不重启」时，上面四种都只是"记一笔"</strong>：不会下发任何命令。
+  代价是版本可能没变（校验会如实报 <code>VERIFY_VERSION_MISMATCH</code>）。</li>
+<li><strong>生效方式不驱动"要不要重启"</strong>：固件说"要重启"，你选「否」就不重启。</li>
+<li><strong>AC 完全掉电不需要 BMC</strong>，也不需要 <code>ipmitool</code> —— 它压根不发命令；所以它<strong>不触发</strong>
+  冷启动通道预检。</li>
+<li><strong>普通重启对 CPLD / <code>power_cycle_required</code> 无效</strong>：必须真的断电。</li>
+</ul>
+<hr />
+<h3 id="139">13.9 分发（铺料）：把文件送到目标机</h3>
+<p><strong>逻辑</strong>：</p>
+<ol>
+<li><strong>范围</strong>：产品 → 需要哪几个包 → 哪些主机上有这款卡（判据与匹配同源）；
+   工具按 <code>manifest.upgrade.tool</code> 从主控工具库取，并<strong>只送给用得上它的主机</strong>。</li>
+<li><strong>幂等</strong>：远端已存在且哈希一致的文件<strong>跳过</strong>（重复执行不重复传几百 MB）。</li>
+<li><strong>中断重试</strong>：链路抖动导致大文件传到一半断开时，<strong>先重连、再复校远端哈希</strong>，
+   已落地就直接算成功；权限 / 空间 / 路径 / 哈希不符<strong>不重试</strong>。</li>
+<li><strong>每台主机全有或全无</strong>：任一文件失败就中止该主机剩余传输（半套比没有更难排查）。</li>
+<li><strong>工具上传后 <code>chmod 0755</code></strong>，让目标机能直接执行。</li>
+</ol>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>它不进状态机</strong>：不建 Job / Task、不写设备状态、失败永不回滚 —— 所以 <code>Ctrl+C</code>
+  可以立即生效（升级则只能等 Task 边界）。</li>
+<li><strong><code>/tmp</code> 被挂成 <code>noexec</code> 时工具用不了</strong>：把 <code>execution.distribute_dir</code> 改到
+  <code>/opt/fwmanager/dist</code> 这类可执行路径。</li>
+<li><strong>产品没登记工具时传送照常跑</strong>，但日志会逐条点名"某个型号的工具不在工具库里"——
+  这条不能静默，否则事后只会表现成"目标机上扫描不出设备"。</li>
+<li><strong>本次扫描 SSH 不可达的主机不在名单里</strong>（GUI 侧）：它们既送不进去也刷不了。</li>
+</ul>
+<hr />
+<h3 id="1310-flash_boundary">13.10 预检与刷写边界（FLASH_BOUNDARY）</h3>
+<p><strong>预检 14 项</strong>见 §8.5。三档结论：</p>
+<table>
+<thead>
+<tr>
+<th>档</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>硬阻断</td>
+<td>该 Task <code>BLOCKED</code>，<strong>设备一个字节都没被写</strong>；任何参数下不可覆盖</td>
+</tr>
+<tr>
+<td>软阻断</td>
+<td>默认也 <code>BLOCKED</code>，但可 <code>--force &lt;CODE&gt; --reason "..."</code> 覆盖并<strong>双留痕</strong></td>
+</tr>
+<tr>
+<td>告警</td>
+<td>只记一笔，流程照常（例如 <code>ARRAY_DEGRADED</code>）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>刷写边界</strong>（整个安全模型的核心）：</p>
+<pre><code>刷写之前失败 → BLOCKED / ABORTED（设备从未被写，不需要恢复）
+        ── FLASH_BOUNDARY ──
+刷写之后失败 → FAILED（设备已被写、实际版本未知，必须人工核对）
+</code></pre>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>越过边界后不自动回滚</strong>（回滚功能已停用）：失败即转人工，报告里写明
+  「设备需人工核对实际固件版本」。</li>
+<li><strong><code>LOCK_HELD</code> 是唯一明文禁止 <code>--force</code> 的码</strong>：那意味着另一台主控正在写同一张卡。</li>
+<li><strong>工具版本不参与判定</strong>（只判存在且可用）；<code>TOOL_VERSION_TOO_LOW</code> 保留仅为解析历史报告。</li>
+<li><strong>阵列降级 / 重建中不再拦路</strong>，但在降级阵列上刷固件<strong>是有风险的窗口</strong> ——
+  看到那条告警请自己判断是否在可接受的维护窗口内。</li>
+</ul>
+<hr />
+<h3 id="1311">13.11 执行：上传 → 刷写 → 验证</h3>
+<p><strong>上传</strong>：落到<strong>白名单目录</strong>（<code>&lt;remote_work_dir&gt;/&lt;job&gt;/&lt;task&gt;/</code> 或分发目录），
+上传后校验<strong>远端哈希</strong>；不通过 → <code>UPLOAD_VERIFY_FAILED</code>（<code>ABORTED</code>，未触碰设备）。</p>
+<p><strong>刷写</strong>：提交-轮询模型；<strong>下发前再算一次哈希</strong>（防 TOCTOU：上传后文件被别的进程改掉）。
+<code>submit</code> 一返回就把「已提交」写进日志，不等后台命令跑完 —— 否则刷写期间日志会空白几分钟。</p>
+<p><strong>验证</strong>：重新发现硬件读<strong>真实版本</strong>，逐控制器比对；同卡兄弟一起验。</p>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>取消只在 Task 边界生效</strong>，进行中的刷写<strong>永不打断</strong>（打断会把卡留在中间态）。</li>
+<li><strong>命令超时 ≠ 失败</strong>：结果未知时先做"真相确认"（重读版本），再决定结论。</li>
+<li><strong>设备从总线消失有等待窗口</strong>（<code>timeout.device_lost_probe_window</code>，默认 600 秒）：
+  窗口内回来算暂态，超时才判 <code>DEVICE_LOST</code>。</li>
+<li><strong>重启后的收尾校验按设备各自的产品卡规则执行</strong>：同机插了不同型号的卡也不会串读数。</li>
+<li><strong>成功后自动清理</strong>目标机临时目录（见 §13.13）。</li>
+</ul>
+<hr />
+<h3 id="1312">13.12 报告与「待人工处置」</h3>
+<p><strong>逻辑</strong>：</p>
+<ul>
+<li>报告按最终态分 <strong>12 个互斥分类</strong>，<strong>计数必须守恒</strong>（各分类之和 == Task 总数）；
+  不守恒会拒绝生成并以<strong>退出码 3</strong> 结束（那是报告缺陷，不是业务失败）。</li>
+<li><strong>「待人工处置」只有一个判据</strong>：<code>needs_manual_intervention()</code>。
+  报告的风险项、GUI 的红色标记、<code>report</code> / <code>upgrade</code> 的退出码 5 全部走它 ——
+  所以"日志里说转人工、看板却是 0"这种自相矛盾不会出现。</li>
+<li>计入的典型终态：<code>FAILED</code>（越过刷写边界后失败）、<code>DEVICE_LOST</code>、<code>HOST_UNREACHABLE</code>、
+  <code>CONFIG_DRIFT</code>。<strong>刷写前</strong>的 <code>BLOCKED</code> / <code>NO_MATCH</code> <strong>不计入</strong>（设备没被碰过）。</li>
+</ul>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong><code>summary.csv</code> 的 <code>error_code</code> 可能被下游覆盖</strong>（收口时写上的那一条）。
+  查真因要看 <code>task_events</code>：按 <code>(task_id, seq)</code> 排序，<strong>最后一个非终态的失败事件</strong>才是真因。</li>
+<li>报告里给的是"一跳信息"：BDF、错误码、被覆盖的软阻断与操作人 —— 拿到就能开工。</li>
+</ul>
+<hr />
+<h3 id="1313">13.13 产物、保留与清理</h3>
+<p><strong>逻辑</strong>：</p>
+<ul>
+<li>主控侧：<code>workspace/{logs,backup,reports}/&lt;job_id&gt;/...</code> + SQLite（真相源）。</li>
+<li>目标机侧：<code>/tmp/fwmanager/&lt;job_id&gt;/&lt;task_id&gt;/</code>（临时）+ <code>/run/lock/fwmanager/...</code>（锁）。</li>
+<li><strong>保留策略</strong>：<code>retention.keep_jobs</code> 与 <code>keep_days</code> 是<strong>或</strong>关系；<strong>有未闭环 Task 的 Job
+  永不删除</strong>（锁死，改配置也不生效）。</li>
+<li><strong>目标机清理</strong>：Job 收尾时删<strong>成功</strong> Task 的目录，并收掉空的 Job 目录；
+  失败 / 阻断的目录<strong>故意保留</strong>作证据。清理尽力而为，失败只记 <code>REMOTE_CLEANUP</code> 事件。</li>
+</ul>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>备份目录是现场恢复的唯一依据</strong>：<code>cleanup --apply</code> 前先看预演结果。</li>
+<li><strong>清理在 Job 收尾才做</strong>，不是某张卡成功就删：同机多张同型号卡会复用同一份远端镜像。</li>
+<li>目录键永远是 <code>host_id</code> / <code>device_id</code>，不是 IP、不是 <code>c0</code> —— 换 IP / 换槽位不会失联。</li>
+</ul>
+<hr />
+<h3 id="1314">13.14 断点恢复与残迹闭环</h3>
+<p><strong><code>job recover</code></strong>（主控崩溃 / 进程被杀 / Job 卡住）：</p>
+<ol>
+<li>重新发现硬件，读<strong>真实版本</strong>（不依赖内存里的旧快照）；</li>
+<li>逐 Task 判定：<code>MARK_SUCCESS</code>（其实已达目标）/ <code>MARK_ABORTED</code>（该中止）；</li>
+<li>接管本机遗留的<strong>陈旧设备锁</strong>；</li>
+<li><strong>缺省只报告</strong>，<code>--apply</code> 才落库。</li>
+</ol>
+<p><strong><code>job orphans</code></strong>：把"静默超过 N 分钟"的未闭环 Task 列出来，确认后闭环，
+解开 <code>TASK_CONFLICT</code> 硬阻断。</p>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><code>recover</code> <strong>不会替你重刷</strong>：判定为未达目标的设备仍要走新的 <code>plan</code> + <code>upgrade</code>。</li>
+<li><code>orphans --stale-minutes</code>（默认 60）调小会<strong>误伤正在慢执行</strong>的 Job。</li>
+<li>别直接重跑 <code>upgrade</code>：没闭环的 Task 会以 <code>TASK_CONFLICT</code> 挡住你。</li>
+</ul>
+<hr />
+<h3 id="1315">13.15 并发、耗时与「批量能力预检」</h3>
+<p><strong>逻辑</strong>：</p>
+<ul>
+<li><strong>并发度只控制跨主机</strong>（<code>execution.max_hosts</code>）；<strong>同一台机器内部始终串行</strong> ——
+  同机多卡并发会互相拖垮 IO，出故障也无法归因。</li>
+<li><strong>能力预检</strong>按主控<strong>实测</strong>配置算六项上限，取<strong>最小</strong>的那一项作为「单次并发不要超过 N 台」：
+  CPU 核数、可用内存、文件句柄、主控磁盘写带宽、SQLite 写入能力、网络带宽。
+  磁盘与 SQLite 是<strong>现场写临时文件实测</strong>的（结果缓存 1 小时）。</li>
+<li><strong>带宽取自实测</strong>（每次传送顺手记录），不再有「内网带宽」这个可填项。</li>
+<li><strong>整批墙钟不小于传输窗口</strong>：并发能把"等待"叠起来，<strong>叠不了字节数</strong>。</li>
+</ul>
+<p><strong>注意点</strong>：</p>
+<ul>
+<li><strong>那个 N 是上限，不是目标值</strong>：贴着极限跑不会更快，现场条件差一点就会过载。
+  本次机器少时它会直接说"已够本次 N 台，不用改"。</li>
+<li><strong>预检算的是已保存的配置</strong>：改完「同时刷几台机器」要先「保存」再点预检。</li>
+<li><strong>估算一律保守</strong>：报告里会写明"按什么算的"（实测带宽 / 镜像大小 / 并发），
+  数字可复核。</li>
+</ul>
+<hr />
+<h3 id="1316">13.16 安全边界（设计上不允许）</h3>
+<table>
+<thead>
+<tr>
+<th>边界</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>硬阻断不可 <code>--force</code></td>
+<td>身份不符 / 多命中歧义 / 计划过期 = "你可能刷错卡"</td>
+</tr>
+<tr>
+<td><code>LOCK_HELD</code> 不可 <code>--force</code></td>
+<td>强行覆盖 = 两台主控同时写同一张卡</td>
+</tr>
+<tr>
+<td>刷写中不可中断</td>
+<td>打断刷写会把设备留在不可用状态</td>
+</tr>
+<tr>
+<td>固件只能落在白名单目录</td>
+<td>防 TOCTOU：任意路径的文件可能被别的进程改写</td>
+</tr>
+<tr>
+<td>逻辑索引不能当身份</td>
+<td><code>c0</code> / <code>p0</code> / <code>psw0</code> / <code>shca0</code> 插拔后会漂移</td>
+</tr>
+<tr>
+<td>凭据不落库、日志自动脱敏</td>
+<td>口令明文进库等于把风险从"网络"搬到"磁盘"</td>
+</tr>
+<tr>
+<td>主机密钥不可自动覆盖</td>
+<td>密钥变了意味着"可能不是同一台机器"</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h3 id="1317">13.17 已知限制（诚实清单）</h3>
+<table>
+<thead>
+<tr>
+<th>限制</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>目标机必须是 Linux</td>
+<td>不支持 Windows 目标机</td>
+</tr>
+<tr>
+<td>不管 BIOS / BMC 固件</td>
+<td>只做板卡级固件；BMC 只用来下发冷启动与读电源态</td>
+</tr>
+<tr>
+<td>回滚已停用</td>
+<td>刷写失败即人工处置，<strong>不自动回滚</strong></td>
+</tr>
+<tr>
+<td>只读发现拿不到版本</td>
+<td>识别设备不依赖厂商工具，但"当前固件版本"必须有它</td>
+</tr>
+<tr>
+<td>同卡多控制器会合并</td>
+<td>一张卡两个控制器只有一条任务；两张独立同型号卡不合并</td>
+</tr>
+<tr>
+<td>AC 完全掉电要人到现场</td>
+<td>平台不下发任何命令，只等待</td>
+</tr>
+<tr>
+<td>示例仓库的 <code>.bin</code> 是占位</td>
+<td>内容写着 DO NOT FLASH，上线前必须换成真实固件并重算哈希</td>
+</tr>
+<tr>
+<td>产品型号表只人工维护</td>
+<td>GUI 不提供编辑入口，CLI 也没有对应命令</td>
+</tr>
+<tr>
+<td>冷启动需要一条通道</td>
+<td>主控带外（pyghmi / <code>ipmitool</code>）<strong>或</strong>被控机 <code>ipmitool</code>；都没有会在刷前阻断</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="a">附录 A 命令速查卡</h2>
+<pre><code class="language-bash"># ── 发现 ──────────────────────────────────────────────
+fwmanager scan -i inventory/hosts.yaml
+fwmanager scan -i inventory/hosts.yaml --hosts srv001,srv002 --format json
+fwmanager scan -i inventory/hosts.yaml --product linkdata::2230-18i --firmware firmware --prime-tools
+
+# ── 分发（铺料，不写设备）────────────────────────────────
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware --dry-run
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware --product linkdata::2230-18i
+fwmanager distribute -i inventory/hosts.yaml --tool /opt/tools/ps3cli --remote-dir /opt/fwmanager/dist
+
+# ── 计划 ──────────────────────────────────────────────
+fwmanager plan -i inventory/hosts.yaml --firmware firmware -o plan.yaml
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --include device_type=raid,hba
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --exclude controller=c2
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --reboot
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --component both --product linkdata::3260-10i \
+  --product-version linkdata::3260-10i=2.10.0.6 \
+  --product-version-cpld linkdata::3260-10i=cpld-V18
+
+# ── 演练 ──────────────────────────────────────────────
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --dry-run
+
+# ── 升级 ──────────────────────────────────────────────
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --yes
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --fail-fast
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware \
+  --force NO_SPACE --reason &quot;已确认临时空间充足&quot;
+
+# ── 查询 ──────────────────────────────────────────────
+fwmanager job list --limit 10
+fwmanager job show JOB-20260919T030734-GERRY-PC-001
+fwmanager job show JOB-20260919T030734-GERRY-PC-001 --follow
+fwmanager job cancel JOB-20260919T030734-GERRY-PC-001 --yes
+fwmanager job recover JOB-20260919T030734-GERRY-PC-001 -i inventory/hosts.yaml
+fwmanager job orphans --apply --yes
+
+# ── 报告 ──────────────────────────────────────────────
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001 --format html
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001 --stdout-json
+
+# ── 清理 ──────────────────────────────────────────────
+fwmanager cleanup                          # 预演，不删
+fwmanager cleanup --apply --yes            # 真删
+fwmanager cleanup --keep-jobs 10 --keep-days 30 --apply
+
+# ── 图形界面 ──────────────────────────────────────────
+fwmanager-gui
+</code></pre>
+<p><strong>环境变量</strong></p>
+<pre><code class="language-bash">export FWMANAGER_SRV001_PASSWORD='...'     # 单台主机密码
+export FWMANAGER_SSH_PASSWORD='...'        # 所有主机共用密码
+export FWMANAGER_SSH_PRIVATE_KEY='...'     # 所有主机共用私钥
+</code></pre>
+<hr />
+<h2 id="b">附录 B 术语表</h2>
+<table>
+<thead>
+<tr>
+<th>中文</th>
+<th>英文 / 字段名</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主控机</td>
+<td>Controller</td>
+<td>运行本工具的机器</td>
+</tr>
+<tr>
+<td>目标机</td>
+<td>Target Server</td>
+<td>被升级的服务器</td>
+</tr>
+<tr>
+<td>主机清单</td>
+<td>Inventory</td>
+<td><code>hosts.yaml</code></td>
+</tr>
+<tr>
+<td>固件仓库</td>
+<td>Firmware Repo</td>
+<td>存放固件包与 Manifest 的目录</td>
+</tr>
+<tr>
+<td>固件清单</td>
+<td>Manifest</td>
+<td><code>manifest.yaml</code>，一个固件包的身份证</td>
+</tr>
+<tr>
+<td>适配器</td>
+<td>Adapter</td>
+<td>厂商相关的命令与解析模块</td>
+</tr>
+<tr>
+<td>作业</td>
+<td>Job</td>
+<td>一次升级任务</td>
+</tr>
+<tr>
+<td>子任务</td>
+<td>Task</td>
+<td>一张卡的操作单元</td>
+</tr>
+<tr>
+<td>计划</td>
+<td>Plan</td>
+<td><code>plan.yaml</code></td>
+</tr>
+<tr>
+<td>预检查</td>
+<td>Preflight</td>
+<td>刷写前的体检</td>
+</tr>
+<tr>
+<td>双镜像</td>
+<td>Backup Bank</td>
+<td>设备上的备用固件分区</td>
+</tr>
+<tr>
+<td>转储</td>
+<td>Dump</td>
+<td>把设备上正在运行的固件读回主控</td>
+</tr>
+<tr>
+<td>工作区</td>
+<td>Workspace</td>
+<td>产物根目录</td>
+</tr>
+<tr>
+<td>灰度</td>
+<td>Canary</td>
+<td>先小批量试点</td>
+</tr>
+<tr>
+<td>硬阻断</td>
+<td>HARD</td>
+<td>不可用 <code>--force</code> 覆盖</td>
+</tr>
+<tr>
+<td>软阻断</td>
+<td>SOFT</td>
+<td>可用 <code>--force</code> 覆盖，需留痕</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="c-faq">附录 C 常见问题 FAQ</h2>
+<p><strong>Q1：能不能只升级某一台服务器上的一部分卡？</strong></p>
+<p>可以。两种方式：</p>
+<ul>
+<li>命令行：<code>--include pci_address=0000:3b:00.0</code> 或 <code>--exclude pci_address=0000:5e:00.0</code></li>
+<li>GUI：在"设备"页把不升的卡的动作改成 <code>SKIP</code>，然后保存计划文件</li>
+</ul>
+<p><strong>Q2：为什么某张卡显示 <code>UNSUPPORTED</code>？</strong></p>
+<p><code>UNSUPPORTED</code> 的意思是"这台设备背后没有<strong>可刷写</strong>的 Adapter"（<code>Device.adapter</code>
+在 <code>ADAPTER_REGISTRY</code> 里查不到）—— 与它是网卡、RAID 卡还是 IB 卡无关。
+目前<strong>已有实现</strong>的工具家族：<code>storcli64</code>（RAID / HBA）、<code>ps3cli</code>（RAID / HBA / Switch）、
+<code>sxecli</code>（NIC）、<code>shcacli</code>（IB）。</p>
+<p>常见原因有两个：</p>
+<ol>
+<li><strong>厂商工具没探到</strong>：目标机上没有这张卡该用的厂商 CLI（或它不在 <code>PATH</code> 里）。
+   工具是「③ 固件及工具传送」按产品表的 <code>tool</code> 送过去的 —— 先确认这一步成功，
+   再看 <code>导出原始输出…</code> 里那条探测命令到底报了什么。</li>
+<li><strong>该工具还没有实现</strong>：往产品表里加一个<strong>新工具</strong>需要新增解析器
+   （<code>python tools/new_vendor.py new-vendor …</code>），只加型号行不够。</li>
+</ol>
+<p>⚠️ 别和 <code>NO_MATCH</code> 混淆：<strong>型号没登记</strong>表现为 <code>NO_MATCH</code>（认得出卡、但仓库里没有
+它的固件包），而不是 <code>UNSUPPORTED</code>。无论哪种，这些设备都是<strong>只读发现、不会被刷写</strong>。</p>
+<p><strong>Q3：<code>plan</code> 报了退出码 4，但我确认仓库没错？</strong></p>
+<p>检查两点：① 清单里设备的 PCI 身份字段是否完整；② Manifest 的</p>
+<p><code>identity.pci</code> / <code>models</code> / <code>controller_modes</code> 是否写全。</p>
+<p>确实只覆盖部分型号时，可以调低 <code>plan.min_match_ratio</code>。</p>
+<p><strong>Q4：升级到一半停电了怎么办？</strong></p>
+<p>重启主控后重新 <code>scan</code>。工具会读取硬件真实版本，结合数据库里的持久状态判断走向。</p>
+<p>不会因为主控崩溃而丢失进度。</p>
+<p><strong>Q5：为什么我不能用 <code>--force</code> 覆盖某个错误？</strong></p>
+<p>只有 1 个软阻断码（<code>NO_SPACE</code>）可以覆盖；<code>ARRAY_DEGRADED</code> 只是告警（不阻断、也就不需要覆盖）。</p>
+<p>其余都是硬阻断——它们意味着"继续下去可能刷错卡或造成不可逆损坏"。</p>
+<p><strong>Q6：我可以手动编辑 plan.yaml 吗？</strong></p>
+<p>可以改 <code>action</code>（<code>UPGRADE</code> ↔ <code>SKIP</code>）和 <code>scope</code>。</p>
+<p><strong>不要</strong>改 <code>target_version</code> / <code>firmware_id</code> / <code>pci_address</code>——前两个会让"报告里的目标版本"</p>
+<p>与实刷结果对不上，<code>pci_address</code> 则会被一致性校验拦下并置 <code>STALE_PLAN</code>。</p>
+<p>想改目标版本，请改固件仓库后重新 <code>plan</code>。</p>
+<p><strong>Q7：<code>job show --follow</code> 会拖慢正在跑的任务吗？</strong></p>
+<p>不会。它每轮只读 <code>progress.json</code> 快照文件（原子写）并比对指纹，<strong>内容没变就不重绘</strong>；
+只有快照真的更新时才取一次 Task 明细（<code>job show</code> 的真相源始终是数据库，快照只用于
+「快照统计」与变化检测）。执行期不会每轮全量查库，也就不会和写入争锁。</p>
+<p><strong>Q8：取消任务后，正在刷的那张卡会怎样？</strong></p>
+<p>它会<strong>完整跑完</strong>。取消只在 Task 边界生效。这是刻意的保护——</p>
+<p>中途打断刷写可能让卡进入不可用状态。</p>
+<p><strong>Q9：<code>cleanup</code> 会不会把我还需要的备份删掉？</strong></p>
+<p>默认只预演不删。真删时，<strong>有未闭环 Task 的 Job 永远不会被删除</strong>。</p>
+<p>但已闭环的 Job 的备份会被删——<strong>那是现场恢复的依据</strong>。所以请务必先看预演结果。</p>
+<p><strong>Q10：只升 CPLD / 只升固件 / 两者同升，怎么选？</strong></p>
+<p>看第 2 步最左边的「升级组件」下拉（CLI 是 <code>--component</code>）：
+<code>固件</code>（缺省）/ <code>CPLD</code> / <code>CPLD + 固件（同升）</code>。同升时<strong>先 CPLD、再固件</strong>，中间不复位，
+最后只激活一次；两列版本都要选（CLI 用 <code>--product-version</code> 给固件、
+<code>--product-version-cpld</code> 给 CPLD）。只有 Linkdata（<code>ps3cli</code>）声明了 CPLD 能力。</p>
+<p>⚠️ 两个前提：① <strong>CPLD 包必须按 CPLD 入库</strong>（上传时先选组件再选文件），否则「CPLD 目标版本」
+列永远看不到它；② <strong>CPLD 要掉电冷启动才生效</strong>，普通重启不算生效。</p>
+<p><strong>Q11：刷完版本没变，是不是刷失败了？</strong></p>
+<p>先看「生效方式」：</p>
+<ul>
+<li><code>需重启</code> → 机器重启了吗？选了「不重启」就不会激活；</li>
+<li><code>断电冷启动</code> → <strong>普通重启不生效</strong>，要真的断电（<code>chassis power cycle</code>）；</li>
+<li><code>AC 完全掉电</code> → 要拔掉/切断<strong>全部</strong> AC 输入再上电，平台不会下发任何命令。</li>
+</ul>
+<p>确认激活动作做过之后版本还没变，才是真失败（<code>VERIFY_VERSION_MISMATCH</code>），
+报告里会写明「需人工核对实际固件版本」。</p>
+<p><strong>Q12：目标机上的临时文件要我手工删吗？</strong></p>
+<p>不用。Job 收尾时会自动删掉<strong>成功</strong> Task 的 <code>&lt;job&gt;/&lt;task&gt;/</code> 目录（并收掉空的 Job 目录）；
+失败 / 阻断的目录<strong>故意保留</strong>，供现场定位。清理失败只记一条 <code>REMOTE_CLEANUP</code> 事件，
+不会影响升级结论。</p>
+<p><strong>Q13：GUI 能在哪些系统上跑？CLI 呢？</strong></p>
+<p>两者都能在 <strong>Windows 与 Linux 主控</strong>上跑，功能一致（共用同一套内核）。</p>
+<p>Linux 跑 GUI 需要 Qt 系统运行库与显示环境（<code>DISPLAY</code> / <code>WAYLAND_DISPLAY</code>），</p>
+<p>详见 §2.1 与 §6.1；没有显示环境时会给出处置指引，或用 <code>fwmanager-gui --offscreen</code> 无头启动。</p>
+<hr />
+<p><em>如发现手册与工具实际行为不一致，请以 <code>fwmanager &lt;命令&gt; --help</code> 的输出为准，并反馈修订。</em></p>
+  </main>
+</div>
+</body>
+</html>

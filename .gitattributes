@@ -1,0 +1,57 @@
+# =============================================================================
+# 行尾策略（FirmwareManager）
+# =============================================================================
+# 为什么必须有这个文件：固件仓库的 manifest.yaml 与 MANIFESTS.sha256 里登记的是
+# **文件字节的 SHA-256**，仓库对哈希不符是 fail-closed（整仓拒绝加载）。
+# 而 Windows 上 `core.autocrlf=true` 会把 LF 检出成 CRLF，字节一变哈希全废。
+#
+# 2026-09-26 实测事故：工作区 5 个 manifest 全是 CRLF，索引里却有 2 条按 CRLF 字节算、
+# 3 条按 LF 字节算 → 3 条哈希不符 → `FirmwareRepository.load_all()` 直接抛
+# `ManifestSchemaError`，示例仓库整仓不可用，且 `test_toolbox` 的一条用例因此变红。
+#
+# 所以：凡是**参与哈希校验**或**跨平台读写**的文本，一律钉死 LF。
+# 这样在任何平台检出、任何平台写盘，字节都一致，哈希才有意义。
+# =============================================================================
+
+# YAML：固件 manifest、products.yaml、settings.yaml、hosts.yaml、plan.yaml …
+*.yaml   text eol=lf
+*.yml    text eol=lf
+
+# 完整性清单：它自己也是逐行解析的文本
+MANIFESTS.sha256  text eol=lf
+*.sha256          text eol=lf
+
+# 其余按行处理的文本（报告 / 清单 / 文档）
+*.md   text eol=lf
+*.json text eol=lf
+*.csv  text eol=lf
+*.txt  text eol=lf
+
+# 渲染出的 HTML 文档（docs/用户手册.html、快速上手.html）：**同样钉 LF**（2026-10-08 补）。
+# 它们由 `docs/_build_manual.py` / `docs/_build_quickstart.py` 用 newline="" 生成，
+# 索引里存的也是 LF；但本文件原先没有 *.html 规则，于是 `core.autocrlf=true` 的机器
+# 会在下次检出时把它们转成 CRLF —— 表现是"只改了一个字，diff 却整文件飘红"，
+# 且 `git add` 每次都刷 "LF will be replaced by CRLF" 警告。补上这一行即可根治。
+*.html text eol=lf
+
+# Python 源码与工程配置：**同样钉 LF**（2026-09-30 补）。
+# 为什么不能交给 `core.autocrlf`：它把本仓库里 187/207 个 `.py` 检出成 CRLF，后果有二 ——
+#   ① `ruff format --check` 在 CRLF 源上直接 panic
+#      （`Annotation range 0..4648 is beyond the end of buffer 4645`，ruff 0.16.8 实测）；
+#   ② `tools/new_vendor.py` 会**生成代码骨架**、`scripts/*.py` 会生成清单，这些产物一旦
+#      参与哈希/比对，CRLF 就是 2026-09-26 那次"manifest 整仓拒载"事故的同构复发。
+# 钉死 LF 后：任何平台检出、任何平台写盘，字节都一致。
+*.py    text eol=lf
+*.toml  text eol=lf
+*.spec  text eol=lf
+*.cfg   text eol=lf
+*.ini   text eol=lf
+# 行尾策略文件自身也钉住：否则 `core.autocrlf=true` 会把它们检出成 CRLF，
+# 每次 git 操作都刷一条 "LF will be replaced by CRLF" 警告。
+.gitattributes  text eol=lf
+.gitignore      text eol=lf
+
+# 固件镜像与厂商工具：按**字节**校验，绝不能参与任何行尾转换
+*.bin  -text
+*.fw   -text
+*.rom  -text

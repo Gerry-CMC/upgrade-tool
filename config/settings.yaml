@@ -1,0 +1,322 @@
+# =============================================================================
+# FirmwareManager 统一配置（PRD §6 / §21.1 / 附录 N9）
+# =============================================================================
+#
+# 【本文件的定位】
+#   这是一个**覆盖文件**，不是默认值文件。全部默认值集中定义在代码里：
+#
+#       FirmwareManager/firmware_manager/constants.py   ← 第 6 节「默认阈值」（数值的唯一定义处）
+#       FirmwareManager/firmware_manager/config.py      ← 各字段的取值区间、互斥关系与安全护栏
+#
+#   （上面是**相对仓库根**的路径；若你直接在 FirmwareManager/ 目录下工作，
+#    就是 ./firmware_manager/constants.py 与 ./firmware_manager/config.py。
+#    constants.py 里搜 "DEFAULT_" 就能看到全部默认数值。）
+#
+#   本文件里所有键**全部注释掉**，因此直接跑就是"全默认值"。
+#   只把你要改的那几行前面的 `#` 去掉即可。
+#
+#   ⚠️ 不要把默认值原样抄成生效配置。那样一旦代码里的默认值改了，本文件就变成
+#      一个"静默的旧值"：行为与文档不一致，且没有任何地方会报错。
+#      本文件用注释标注默认值，就是为了让你既能看见默认值，又不会把它固化。
+#
+# 【用法】
+#   fwmanager scan  -i inventory/hosts.yaml                       # 全默认
+#   fwmanager scan  -i inventory/hosts.yaml --settings config/settings.yaml
+#
+# 【不可覆盖项】以下键一旦出现即 fail-fast（见 config.py::FORBIDDEN_SETTING_KEYS）——
+# 它们是安全护栏，不允许用配置关掉：
+#   disable_wal / disable_redact / force_hard_blocks / allow_downgrade /
+#   yes_all_reboot / auto_reboot_all / skip_sha256 / skip_plan_consistency
+# 另外以下两项即使写进去也不会生效（被锁死）：
+#   retention.exempt_unclosed_jobs 恒为 true；database.journal_mode 恒为 WAL。
+#
+# -----------------------------------------------------------------------------
+
+# =============================================================================
+# 1. execution —— 执行并发（§16）
+# =============================================================================
+# ⚠️ 2026-09-30：段头也一并注释掉。此前 ``execution:`` 是**未注释**的，
+#    全靠下面两行生效值（``max_rollback_attempts: 0`` / ``network_kbps: 102400``）
+#    撑着才不至于变成"空段"（空段会被 pydantic 判成 None → 启动即报校验失败）。
+#    那两行已注释回默认，段头必须跟着注释 —— 否则这个文件不再是"全键注释、
+#    直接跑全默认"的形态，而且 ``network_kbps`` 生效值还是偏乐观的 102400。
+# execution:
+#   # 同时操作的主机数上限。同主机内部始终串行（§16.1：同机多卡并发 flash 会
+#   # 互相拖垮 IO，且出故障时无法归因），本值只控制**跨主机**并行度。
+#   # 取值范围 1~500。
+#   # 默认: 10
+#   max_hosts: 10
+#
+#   # 单主机内同时进行的设备数上限。
+#   # ⚠️ 保持 1 才是 §16.1 要求的"主机内串行"；调大等于放弃故障归因能力，
+#   #    仅在明确知道这些设备互不干扰时才调。取值范围 1~64。
+#   # 默认: 1
+#   max_devices_per_host: 1
+#
+#   # 同一台主机内，某张卡失败后其余卡是否继续（§16.3）。
+#   #   true  = 继续（灰度刷机的本意：用一台的失败换判断时间）
+#   #   false = 失败即停同主机后续 Task（在 Task 边界取消，进行中的 flash 不打断）
+#   # 默认: true
+#   keep_going: true
+#
+#   # 每个 Task 允许的**自动**重试次数（保留字段，当前版本不再触发）。取值范围 0~3。
+#   # 默认: 0
+#   max_rollback_attempts: 0
+#
+#   # 「固件及工具传送」把文件送到目标机的哪个目录（**目标机上**的绝对路径）。
+#   # 必须是绝对路径，只允许字母、数字、. _ - /（不允许 .. 上跳与空格）。
+#   # 默认放在 /tmp 之下是刻意的：临时铺料，重启即失效，不会被误当成长期仓库。
+#   # 要长期留存就改成 /opt/fwmanager/dist 这类路径。
+#   # 默认: /tmp/fwmanager/dist
+#   distribute_dir: /tmp/fwmanager/dist
+#
+#   # 单个文件上传失败时，允许"重连后再传一遍"的尝试次数上限（§18.4）。取值范围 1~5。
+#   # 只对**可恢复的链路中断**生效：现场链路（VPN / 无线 / 跨楼）会把一条 TCP 连接
+#   # 在传输中途掐断，SSH 库把它报成一个没有 message 的 EOFError —— 同一份文件、
+#   # 同一个目标路径，重跑一次就好了（2026-10-19 srv-005 实测）。
+#   #
+#   # 每次重试前先**重连**（SSH 库出错时会关掉整条连接，在原地重试必然立刻再失败），
+#   # 重连后先做**真相确认**：远端 SHA256 已经对得上就直接算成功，不再重传。
+#   #
+#   # 权限不足 / 磁盘满 / 路径不存在 / 远端哈希不符**一律不重试**（再传一遍结果一样），
+#   # 失败信息会写明"已重连重试 N 次"与原样保留的失败原因。
+#   # 1 = 不重试。调大只是让"链路真的断了"晚一点被发现。
+#   # 默认: 3
+#   max_upload_attempts: 3
+#
+#   # 内网带宽（KB/s）。**保留字段 —— 当前版本不再作为可调项，界面上也没有这一项**。
+#   # 估算用的带宽一律取自**自动实测**：每次「固件及工具传送」都会顺手把真实吞吐
+#   # 记进 <工作区>/bandwidth.json，批量能力预检的「传输窗口」与单台耗时里的上传
+#   # 阶段都用它（取较慢的一档，口径见 firmware_manager/bandwidth.py）。
+#   # 这一行只在**完全没有实测样本**（全新工作区、还没跑过传送）时才兜底。
+#   # ⚠️ 2026-10-02：这一行曾生效并写成 102400（100 MB/s），于是"传输窗口 / 单台
+#   #   耗时"被低估约 25 倍 —— 与"估算一律保守"的口径正相反。它已从「参数设置」
+#   #   表单移除；请不要再手填一个乐观值把它打开。
+#   # 默认: 4096
+#   network_kbps: 4096
+
+# =============================================================================
+# 2. timeout —— 各类超时，单位一律「秒」（§15.3 / §17）
+# =============================================================================
+# timeout:
+#   # 命令轮询间隔（提交-轮询执行模型，§15.3）。最小 1。
+#   # 默认: 5
+#   poll_interval: 5
+#
+#   # SSH keepalive 心跳间隔，0 = 关闭。长时刷写期间防中间设备把会话老化掉。
+#   # 默认: 15
+#   ssh_keepalive: 15
+#
+#   # 单条远程命令的执行上限。最小 30。
+#   # ⚠️ RAID 固件刷写本身可能十几分钟，调小会导致"刷了一半被判超时"。
+#   # 默认: 1800
+#   command_timeout: 1800
+#
+#   # **扫描（发现）期**单条远程命令的执行上限。最小 10。
+#   # 发现期跑的全是只读命令（lspci / <工具> -v / <工具> show all / lsblk），正常秒级返回；
+#   # 与 command_timeout 分开是为了防止某个厂商 CLI 挂住时整次扫描干等 30 分钟。
+#   # 默认: 60
+#   discovery_timeout: 60
+#
+#   # 单台设备预检查整体上限。最小 10。
+#   # 默认: 300
+#   preflight_timeout: 300
+#
+#   # 重启后等待主机恢复可达的上限（§17.3）。最小 60。
+#   # 默认: 900
+#   reboot_timeout: 900
+#
+#   # **等现场执行 AC 拔电**的上限（秒）。最小 60。
+#   # 只对声明「AC 完全掉电」（ac_power_cycle_required）的固件生效：平台不下发任何
+#   # 重启/冷启动命令，拔电时刻由现场决定 —— 本项就是“现场走到机器前拔电”的时间上限；
+#   # 预算内一直在线就按超时收口（不会把“机器一直通电”当成已回环）。
+#   # 一旦观测到主机离线，等回环上电的预算**重新起算满额** timeout.reboot_timeout（默认
+#   # 900 秒），与自动重启口径一致 —— 调大本项不会放宽回环等待。
+#   # 默认: 3600（60 分钟）
+#   ac_power_off_timeout: 3600
+#
+#   # 单个 Task 全链路（连接→发现→预检→备份→上传→刷写→验证）总上限。
+#   # 最小 60。默认: 3600
+#   overall_task_timeout: 3600
+#
+#   # 刷写后设备从总线消失时，允许"等它回来"的探测窗口（§14 关键约束 7）。
+#   # 窗口内回来 = 暂态，判 DEVICE_LOST 前必须等满窗口。0 = 不等，立即判定。
+#   # 默认: 600
+#   device_lost_probe_window: 600
+#
+#   # 上述窗口内的重扫间隔（两次 PCI rescan 之间的等待）。最小 5。
+#   # 默认: 30
+#   device_lost_rescan_interval: 30
+
+# =============================================================================
+# 3. lock —— 设备级互斥锁（§16.1）
+# =============================================================================
+# lock:
+#   # 锁目录建在【目标机】上，不是主控。
+#   # 为什么：多台主控并存时彼此的 SQLite 互不可见，只有目标机侧的锁
+#   # 才能真正拦住"两台主控同时刷同一张卡"。
+#   # 默认: /run/lock/fwmanager
+#   root: /run/lock/fwmanager
+#
+#   # 持锁方心跳写入间隔。最小 5。
+#   # 默认: 30
+#   heartbeat_interval: 30
+#
+#   # 锁的存活时长；超过 TTL 未见心跳即视为陈旧锁可抢占。最小 15。
+#   # ⚠️ ttl 必须 > heartbeat_interval，否则健康锁会被误判为陈旧锁抢占（配置校验会拒绝）。
+#   # 默认: 60
+#   ttl: 60
+
+# =============================================================================
+# 4. retention —— 产物保留（§12）
+# =============================================================================
+# retention:
+#   # 保留最近 N 个 Job（与 keep_days 取"或"关系，满足其一即保留）。
+#   # 默认: 20
+#   keep_jobs: 20
+#
+#   # 保留最近 N 天内有活动的 Job。默认: 90
+#   keep_days: 90
+#
+#   # 存在未闭环 Task 的 Job 永不清理。
+#   # 🔒 本项被锁死为 true，写 false 会直接报错：
+#   #    无脑按时间清理会在人工处置完成前销毁唯一的恢复依据。
+#   # 默认: true（不可改）
+#   exempt_unclosed_jobs: true
+
+# =============================================================================
+# 5. plan —— 计划生成（§11.2）
+# =============================================================================
+# plan:
+#   # 计划覆盖率阈值：matched / devices_total 低于此值即告警并以退出码 4 结束。
+#   # 例：100 台里 95 台 NO_MATCH，几乎必然是固件仓库放错或身份字段缺失，
+#   #     而不是"真的没得升"。取值范围 (0, 1]。
+#   # 默认: 0.9
+#   min_match_ratio: 0.9
+#
+#   # plan 命令未显式给 -o/--output 时的默认文件名。
+#   # 默认: plan.yaml
+#   default_output: plan.yaml
+
+# =============================================================================
+# 6. database —— 本地 SQLite（§23）
+# =============================================================================
+# database:
+#   # 数据库路径。相对路径锚定在 **workspace 根**下（不是 cwd）——
+#   # CLI 可能在任意目录被调用，按 cwd 解析会让"同一个 Job"在不同目录看到不同的库。
+#   # 默认: firmware_manager.db
+#   path: firmware_manager.db
+#
+#   # 写锁等待上限，避免多主机并行写时报 database is locked。最小 0。
+#   # 默认: 5000
+#   busy_timeout_ms: 5000
+#
+#   # 🔒 只接受 WAL，写其它值直接报错。WAL 是并发写安全的前提。
+#   # 默认: WAL（不可改）
+#   journal_mode: WAL
+
+# =============================================================================
+# 7. security —— 凭据脱敏与可覆盖错误码（§5 / §17.1 / §19.1）
+# =============================================================================
+# security:
+#   # 追加的脱敏正则：日志与报告中匹配到的内容会被替换为 ***。
+#   # 内置规则已覆盖 password / passphrase / key 等常见形态，这里只在
+#   # 你们环境有自定义凭据形态（如内部 token 前缀）时才需要加。
+#   # 默认: []（空列表）
+#   extra_redact_patterns: []
+#
+#   # 允许 --force 覆盖的**软阻断**错误码白名单。
+#   # 🔒 只接受 SOFT 级的码；写别的（硬阻断、或已降为告警的 ARRAY_DEGRADED）会在
+#   #    加载配置时直接报错 —— 硬阻断在任何参数下都不可越过（约束 7）。
+#   # 默认: 下列 2 项
+#   forceable_error_codes:
+#     - NO_SPACE                # 目标机磁盘空间不足
+#     - ROLLBACK_NO_ARTIFACT    # 事前判定无可用镜像
+#   #
+#   # ⚠️ `ARRAY_DEGRADED` 自 V1.25 起**不在本名单**：阵列降级 / 重建中已降为**告警**，
+#   #    不再阻断刷写（用户口径"允许降级操作"），因此既不需要、也不接受 --force。
+#
+#   # 主机密钥（SSH host key）策略 —— **这一项决定"能不能连上"，不是可选的加固项**。
+#   #   accept_new（默认）：目标机密钥**首次**连接时记录到下面的信任库并打一条提醒；
+#   #     从第二次起严格比对，密钥变了立刻拒绝连接（防中间人）。
+#   #     现场绝大多数机器从没被 ssh 连过，首次就要求预置指纹等于一台都连不上。
+#   #   strict：未记录的主机一律拒绝，必须先在清单里填 known_hosts_fingerprint
+#   #     （或让 ~/.ssh/known_hosts 里已有该主机）。金融 / 涉密环境用这个。
+#   # 两种策略下，"密钥与已记录值不一致"都是硬失败，不存在自动覆盖。
+#   # 默认: accept_new
+#   host_key_policy: accept_new
+#
+#   # 本地主机密钥信任库（accept_new 的落点，OpenSSH known_hosts 格式）。
+#   # 空串 = ~/.fwmanager/known_hosts。刻意与 ~/.ssh/known_hosts 分开：
+#   # 本工具不该替你改你手工维护的文件，反过来也一样。
+#   # 查看某台机器记录了什么：ssh-keygen -F <地址> -f <本文件>
+#   # 目标机重装/换机后要清掉旧记录时，删掉对应那一行即可。
+#   # 默认: ""（→ ~/.fwmanager/known_hosts）
+#   known_hosts_path: ""
+
+# =============================================================================
+# 8. 现场常用覆盖示例（按需取消注释；不要一次全开）
+# =============================================================================
+#
+# 场景 A：网络带宽小 / 目标机性能弱，降低并行度
+# execution:
+#   max_hosts: 2
+#
+# 场景 B：刷机失败就立刻停下来人工看一眼（不再继续同机后续卡）
+# execution:
+#   keep_going: false
+#
+# 场景 C：固件仓库确实只覆盖了部分型号，临时放宽覆盖率告警
+# plan:
+#   min_match_ratio: 0.7
+#
+# 场景 D：目标机 /run 分区很小，把设备锁挪到 /tmp
+# lock:
+#   root: /tmp/fwmanager/locks
+
+# =============================================================================
+# 9. 全部默认值速查表（与 firmware_manager/constants.py 逐一对应）
+# =============================================================================
+# 想知道"不改的时候到底是多少"，看这一张表就够，不必翻代码。
+# 「常量名」列是 constants.py 里的定义处，便于核对。
+#
+# | 配置项                              | 默认值                | 常量名 / 定义处                                   |
+# |-------------------------------------|-----------------------|---------------------------------------------------|
+# | execution.max_hosts                 | 10                    | DEFAULT_MAX_HOSTS（constants.py）                 |
+# | execution.max_devices_per_host      | 1                     | DEFAULT_MAX_DEVICES_PER_HOST                      |
+# | execution.keep_going                | true                  | ExecutionSettings.keep_going（config.py，§16.3）  |
+# | execution.max_rollback_attempts     | 0                     | DEFAULT_MAX_ROLLBACK_ATTEMPTS                     |
+# | execution.distribute_dir            | /tmp/fwmanager/dist   | DEFAULT_DISTRIBUTE_DIR                            |
+# | execution.max_upload_attempts       | 3                     | DEFAULT_MAX_UPLOAD_ATTEMPTS                       |
+# | execution.network_kbps              | 4096                  | DEFAULT_UPLOAD_KBPS（estimates.py，仅用于估算）   |
+# | timeout.poll_interval               | 5                     | DEFAULT_POLL_INTERVAL_SECONDS                     |
+# | timeout.ssh_keepalive               | 15                    | DEFAULT_SSH_KEEPALIVE_SECONDS                     |
+# | timeout.command_timeout             | 1800                  | DEFAULT_COMMAND_TIMEOUT_SECONDS                   |
+# | timeout.discovery_timeout           | 60                    | DEFAULT_DISCOVERY_TIMEOUT_SECONDS                 |
+# | timeout.preflight_timeout           | 300                   | DEFAULT_PREFLIGHT_TIMEOUT_SECONDS                 |
+# | timeout.reboot_timeout              | 900                   | DEFAULT_REBOOT_TIMEOUT_SECONDS                    |
+# | timeout.ac_power_off_timeout       | 3600（60 分钟）       | DEFAULT_AC_POWER_OFF_TIMEOUT_SECONDS              |
+# | timeout.overall_task_timeout        | 3600                  | DEFAULT_OVERALL_TASK_TIMEOUT_SECONDS              |
+# | timeout.device_lost_probe_window    | 600                   | DEFAULT_DEVICE_LOST_PROBE_WINDOW_SECONDS          |
+# | timeout.device_lost_rescan_interval | 30                    | DEFAULT_DEVICE_LOST_RESCAN_INTERVAL_SECONDS       |
+# | lock.root                           | /run/lock/fwmanager   | DEVICE_LOCK_ROOT                                  |
+# | lock.heartbeat_interval             | 30                    | DEVICE_LOCK_HEARTBEAT_SECONDS                     |
+# | lock.ttl                            | 60                    | DEVICE_LOCK_TTL_SECONDS                           |
+# | retention.keep_jobs                 | 20                    | DEFAULT_RETENTION_JOBS                            |
+# | retention.keep_days                 | 90                    | DEFAULT_RETENTION_DAYS                            |
+# | retention.exempt_unclosed_jobs      | true（锁死）          | RetentionSettings（config.py）                    |
+# | plan.min_match_ratio                | 0.9                   | DEFAULT_PLAN_MIN_MATCH_RATIO                      |
+# | plan.default_output                 | plan.yaml             | PlanSettings（config.py）                         |
+# | database.path                       | firmware_manager.db   | DatabaseSettings（config.py，锚定 workspace 根）  |
+# | database.busy_timeout_ms            | 5000                  | DEFAULT_DB_BUSY_TIMEOUT_MS                        |
+# | database.journal_mode               | WAL（锁死）           | DatabaseSettings（config.py，§23）                |
+# | security.extra_redact_patterns      | []（空列表）          | SecuritySettings（config.py）                     |
+# | security.forceable_error_codes      | NO_SPACE              | FORCEABLE_ERROR_CODES（constants.py）             |
+# |                                     | ROLLBACK_NO_ARTIFACT  |                                                   |
+# | security.host_key_policy            | accept_new            | SecuritySettings（config.py）                     |
+# | security.known_hosts_path           | ""（→ ~/.fwmanager/   | DEFAULT_KNOWN_HOSTS_PATH（constants.py）          |
+# |                                     |      known_hosts）    |                                                   |
+#
+# 另有几个**不在本文件里**的默认值，改动频率低但值得知道：
+#   远端工作目录   /tmp/fwmanager          （constants.py::REMOTE_WORK_DIR）
+#   锁元信息文件   owner.meta              （constants.py::DEVICE_LOCK_META_NAME）

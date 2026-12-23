@@ -1,0 +1,25 @@
+pyghmi OEM 插件目录的占位文件 —— 它存在的唯一目的，是让 `pyghmi/ipmi/oem`
+这个**目录在冻结产物里真实存在于磁盘上**。
+
+为什么必须存在（2026-10-28 现场事故 JOB-20261028T023537-GERRY-PC-001）：
+pyghmi 在 **import 期**就会扫自己所在的目录 ——
+
+    pyghmi/ipmi/oem/lookup.py::load_plugins()
+        -> os.listdir(os.path.dirname(os.path.realpath(__file__)))
+
+而 `pyghmi/ipmi/command.py` 在模块顶层（第 29 行）就
+`from pyghmi.ipmi.oem.lookup import get_oem_handler`，于是冻结后
+`import pyghmi.ipmi.command` 会整体失败：
+
+    FileNotFoundError: [WinError 3] 系统找不到指定的路径。: '...\_app\pyghmi\ipmi\oem'
+
+原因：Nuitka 把纯 Python 模块编进 exe（PyInstaller 装进 PYZ），磁盘上没有这个包目录，
+但 `__file__` 仍指向 `<exe 所在目录>/pyghmi/ipmi/oem/lookup.py`。
+
+后果：主控既没有 ipmitool、pyghmi 又被记成"不可用"，带外冷启动通道直接不可用，
+预检以 COLD_BOOT_CHANNEL_UNAVAILABLE 在**刷写前**硬阻断。
+
+本文件由 `packaging/FirmwareManager.spec` 的 `datas` 随包（dest = pyghmi/ipmi/oem），
+由 `tests/test_packaging.py` 钉住"必须随包"。pyghmi 的扫描只认**子目录**里的
+`handler.py`，本文件既不是目录、也不叫 handler.py，不会被当成插件加载（本工具只用
+`raw_command` 发 chassis power cycle / status，不依赖任何 OEM 插件）。

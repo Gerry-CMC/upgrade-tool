@@ -1,0 +1,11 @@
+# 运行时依赖 —— 必须与 pyproject.toml [project].dependencies 一致。
+# 本文件给"离线环境 pip install -r requirements.txt"这类不经 pyproject 安装的场景用，
+# 所以**必须列全**：装完点任何按钮都不该再弹"缺某个包"。
+pydantic>=2.6,<3.0
+click>=8.1
+PyYAML>=6.0
+paramiko>=3.4
+SQLAlchemy>=2.0,<3.0
+PySide6>=6.6
+openpyxl>=3.1
+pyghmi>=1.6.19

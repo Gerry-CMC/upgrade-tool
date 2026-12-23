@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "FirmwareManager 架构",
+    "subtitle": "服务器批量固件升级平台 — GUI/CLI 双入口 → Core 编排 → Adapters → SSH/SFTP 无代理直达目标机",
+    "output": "diagrams/firmware-manager-architecture.html",
+    "quality_profile": "showcase",
+    "viewBox": [1600, 470],
+    "views": [
+      {
+        "id": "main-flow",
+        "label": "升级主链路",
+        "focus": ["gui_entry", "cli_entry", "appctx", "planner", "orchestrator", "adapters", "transport", "hosts"],
+        "note": "从入口装配到匹配/计划、FSM 执行、适配器驱动厂商 CLI，再到无代理直连目标机。"
+      },
+      {
+        "id": "config-and-data",
+        "label": "配置与数据",
+        "focus": ["config", "fwrepo", "sqlite", "appctx", "planner", "orchestrator"],
+        "note": "products/settings/hosts 为唯一权威；manifest 是纯数据；任务事件经 StateManager 落 SQLite WAL。"
+      },
+      {
+        "id": "safety-boundary",
+        "label": "安全护栏",
+        "focus": ["fwrepo", "planner", "orchestrator", "sqlite", "bmc"],
+        "note": "命令只存在于 Adapter 代码；FLASH_BOUNDARY 之前的失败绝不复刷；越界失败可走 OOB 断电复位。"
+      }
+    ]
+  },
+  "components": [
+    { "id": "gui_entry", "type": "frontend", "label": "GUI 主窗口", "sublabel": "gui/main.py · 五页 + 向导", "tag": "PySide6", "pos": [40, 70], "size": [150, 62] },
+    { "id": "cli_entry", "type": "frontend", "label": "fwmanager CLI", "sublabel": "scan / plan / upgrade / report", "tag": "Click", "pos": [40, 235], "size": [150, 62] },
+    { "id": "appctx", "type": "backend", "label": "AppContext 装配", "sublabel": "cli/context.py 双入口共用", "pos": [255, 150], "size": [170, 64] },
+    { "id": "planner", "type": "backend", "label": "Matcher + Planner", "sublabel": "匹配优先级链 · 计划落盘", "tag": "plan.yaml", "pos": [545, 150], "size": [170, 64] },
+    { "id": "orchestrator", "type": "backend", "label": "JobOrchestrator", "sublabel": "调度 · TaskRunner · 表驱动 FSM", "tag": "核心编排", "pos": [845, 146], "size": [180, 68] },
+    { "id": "adapters", "type": "backend", "label": "DeviceAdapter 注册表", "sublabel": "command_driven 骨架 + 8 家实现", "tag": "厂商 CLI 解析", "pos": [845, 315], "size": [180, 62] },
+    { "id": "transport", "type": "security", "label": "Transport", "sublabel": "提交-轮询 · 日志脱敏出口", "tag": "SSH / SFTP", "pos": [1145, 315], "size": [160, 62] },
+    { "id": "hosts", "type": "external", "label": "目标服务器", "sublabel": "RAID / HBA / NIC / Switch / IB", "pos": [1365, 315], "size": [170, 62] },
+    { "id": "bmc", "type": "external", "label": "OOB 电源 (BMC)", "sublabel": "断电复位 · 上电复原", "tag": "pyghmi / ipmitool", "pos": [1365, 190], "size": [170, 62] },
+    { "id": "sqlite", "type": "database", "label": "SQLite (WAL)", "sublabel": "TaskEvent / 任务状态", "tag": "busy_timeout", "pos": [1145, 80], "size": [150, 60] },
+    { "id": "config", "type": "external", "label": "YAML 配置", "sublabel": "settings / products / hosts", "pos": [255, 340], "size": [170, 60] },
+    { "id": "fwrepo", "type": "database", "label": "固件仓 firmware/", "sublabel": "manifest.yaml + MANIFESTS.sha256", "pos": [545, 340], "size": [170, 60] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "主控机 Master（CLI · GUI · Core · Adapters · Transport）", "wraps": ["gui_entry", "cli_entry", "appctx", "planner", "orchestrator", "adapters", "transport", "sqlite", "config", "fwrepo"] },
+    { "kind": "security-group", "label": "生产环境 · 不可随意触碰", "wraps": ["hosts", "bmc"] }
+  ],
+  "connections": [
+    { "id": "gui-ctx", "from": "gui_entry", "to": "appctx", "label": "页面动作" },
+    { "id": "cli-ctx", "from": "cli_entry", "to": "appctx", "label": "命令解析" },
+    { "id": "ctx-plan", "from": "appctx", "to": "planner", "label": "装配上下文", "variant": "emphasis" },
+    { "id": "plan-orch", "from": "planner", "to": "orchestrator", "label": "plan.yaml", "variant": "emphasis", "labelDy": 48 },
+    { "id": "orch-adapter", "from": "orchestrator", "to": "adapters", "label": "get_adapter", "variant": "emphasis", "labelDy": 24 },
+    { "id": "adapter-tx", "from": "adapters", "to": "transport", "label": "驱动 CLI", "variant": "emphasis" },
+    { "id": "tx-hosts", "from": "transport", "to": "hosts", "label": "SSH/SFTP", "variant": "emphasis" },
+    { "id": "orch-db", "from": "orchestrator", "to": "sqlite", "label": "TaskEvent" },
+    { "id": "orch-bmc", "from": "orchestrator", "to": "bmc", "label": "越界失败 · 断电复位" },
+    { "id": "fwrepo-plan", "from": "fwrepo", "to": "planner", "label": "manifest 纯数据" },
+    { "id": "fwrepo-adapter", "from": "fwrepo", "to": "adapters", "label": "镜像上传", "variant": "dashed" },
+    { "id": "config-ctx", "from": "config", "to": "appctx", "label": "唯一权威加载", "fromSide": "top", "toSide": "bottom" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "入口与装配",
+      "items": [
+        "GUI 与 CLI 是平级入口，不是主从关系",
+        "双方共用同一 AppContext 装配，防止实现漂移",
+        "gui/ 与 cli/ 只做交互展示，业务逻辑一律在 core/"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "升级主链路",
+      "items": [
+        "scan → matcher → plan.yaml → upgrade 一条主路径",
+        "主机并行、单主机内设备串行、高风险设备排最后",
+        "表驱动 FSM：CONNECTING→…→UPGRADING→VERIFYING",
+        "长刷写走提交-轮询，Adapter 内部禁止重试"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "安全边界",
+      "items": [
+        "Manifest 是纯数据，命令只写在 Adapter 代码里",
+        "FLASH_BOUNDARY 之前的失败 = 设备未写，绝不复刷",
+        "路径键只用 host_id + device_id，拒绝 c0/c1 与 IP",
+        "日志统一经 transport 出口脱敏，硬阻断不可 --force"
+      ]
+    }
+  ]
+}

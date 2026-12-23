@@ -1,0 +1,32 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=FirmwareManager
+GenericName=固件升级工具
+Comment=RAID / HBA 卡固件批量升级（与 fwmanager CLI 共用同一套内核）
+Exec=fwmanager-gui
+TryExec=fwmanager-gui
+Terminal=false
+Categories=System;Utility;
+Keywords=firmware;raid;hba;upgrade;
+StartupNotify=true
+
+# ---- Linux 主控安装方法 ----
+# 1) 用户级（推荐，不需要 root）：
+#      mkdir -p ~/.local/share/applications
+#      cp packaging/fwmanager-gui.desktop ~/.local/share/applications/
+#      update-desktop-database ~/.local/share/applications   # 可选
+#
+# 2) 系统级（所有用户可见）：
+#      sudo cp packaging/fwmanager-gui.desktop /usr/share/applications/
+#      sudo update-desktop-database
+#
+# ---- 如果是在虚拟环境里装的 ----
+# 桌面启动器不继承你的 shell 环境，Exec 行要写**绝对路径**，例如：
+#      Exec=/opt/fwmanager/.venv/bin/fwmanager-gui
+#
+# ---- 环境变量（如 SSH 密码）----
+# 桌面启动的 GUI 拿不到终端里 export 的变量。二选一：
+#   a) ~/.config/environment.d/fwmanager.conf 里写 FWMANAGER_SRV001_PASSWORD=...
+#      （systemd 用户会话，注销再登录后生效）
+#   b) 清单里直接写 password（建议存成 inventory/hosts.local.yaml，别提交仓库）

@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>快速上手 · CLI 命令行 — FirmwareManager</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --bg-soft: #f6f8fa;
+  --bg-code: #f3f5f8;
+  --fg: #1f2328;
+  --fg-soft: #59636e;
+  --border: #d8dee4;
+  --accent: #1a6fd4;
+  --accent-soft: #e8f1fd;
+  --warn-bg: #fff8e6;
+  --warn-bd: #f0c36d;
+  --danger-bg: #fdecec;
+  --danger-bd: #e5837f;
+  --ok: #1a7f37;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC",
+               "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; max-width: 1500px; margin: 0 auto; }
+
+/* ---------- 侧边目录 ---------- */
+nav.toc {
+  position: sticky; top: 0; flex: 0 0 300px; height: 100vh;
+  overflow-y: auto; padding: 24px 18px 60px 24px;
+  border-right: 1px solid var(--border); background: var(--bg-soft);
+  font-size: 13px;
+}
+nav.toc .brand {
+  font-size: 15px; font-weight: 700; color: var(--fg);
+  padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+}
+nav.toc .brand span { display: block; font-weight: 400; font-size: 12px; color: var(--fg-soft); margin-top: 4px; }
+nav.toc ul { list-style: none; margin: 0; padding-left: 0; }
+nav.toc > ul > li { margin-top: 10px; }
+nav.toc ul ul { padding-left: 14px; }
+nav.toc ul ul ul { display: none; }
+nav.toc a {
+  color: var(--fg-soft); text-decoration: none; display: block;
+  padding: 2px 6px; border-radius: 4px; line-height: 1.5;
+}
+nav.toc a:hover { background: var(--accent-soft); color: var(--accent); }
+nav.toc > ul > li > a { font-weight: 600; color: var(--fg); }
+
+/* ---------- 正文 ---------- */
+main { flex: 1 1 auto; min-width: 0; padding: 40px 56px 120px; max-width: 1000px; }
+main > h1:first-of-type { margin-top: 0; }
+h1 { font-size: 30px; border-bottom: 2px solid var(--border); padding-bottom: 12px; margin: 56px 0 20px; }
+h2 { font-size: 23px; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin: 44px 0 16px; }
+h3 { font-size: 18px; margin: 32px 0 12px; }
+h4 { font-size: 16px; margin: 24px 0 10px; }
+h1, h2, h3, h4 { font-weight: 700; line-height: 1.35; scroll-margin-top: 16px; }
+p { margin: 12px 0; }
+a { color: var(--accent); }
+hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
+
+ul, ol { padding-left: 26px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+
+code {
+  font-family: "JetBrains Mono", Consolas, "Cascadia Mono", Menlo, monospace;
+  font-size: 0.875em; background: var(--bg-code);
+  padding: 2px 5px; border-radius: 4px; border: 1px solid #e3e7ec;
+  word-break: break-word;
+}
+pre {
+  background: var(--bg-code); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px 16px; overflow-x: auto; line-height: 1.6;
+}
+pre code { background: none; border: none; padding: 0; font-size: 13px; white-space: pre; }
+
+blockquote {
+  margin: 16px 0; padding: 12px 18px; border-left: 4px solid var(--accent);
+  background: var(--accent-soft); border-radius: 0 6px 6px 0; color: #17456f;
+}
+blockquote p { margin: 6px 0; }
+
+table {
+  border-collapse: collapse; width: 100%; margin: 18px 0; font-size: 14px;
+  display: block; overflow-x: auto;
+}
+th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: var(--bg-soft); font-weight: 600; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+
+/* 带 ⚠️ / 🚨 / 🛡️ 的引用块高亮为告警色 */
+.warn { border-left-color: var(--warn-bd); background: var(--warn-bg); color: #7a5200; }
+.danger { border-left-color: var(--danger-bd); background: var(--danger-bg); color: #8a1c1c; }
+
+main img { max-width: 100%; }
+.footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--border);
+          color: var(--fg-soft); font-size: 13px; }
+
+@media print {
+  nav.toc { display: none; }
+  main { padding: 0; max-width: none; }
+  pre, table { page-break-inside: avoid; }
+  h1, h2, h3 { page-break-after: avoid; }
+}
+@media (max-width: 900px) {
+  nav.toc { display: none; }
+  main { padding: 24px 18px 80px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc">
+    <div class="brand">FirmwareManager 快速上手<span>固件升级工具 · CLI 命令行</span></div>
+    <ul>
+<li><a href="#_1">开工前</a></li>
+<li><a href="#_2">公共参数与约定</a></li>
+<li><a href="#_3">标准五步</a></li>
+<li><a href="#_4">七条命令</a><ul>
+<li><a href="#scan">scan —— 设备发现（只读）</a></li>
+<li><a href="#distribute">distribute —— 固件与工具分发（铺料）</a></li>
+<li><a href="#plan">plan —— 生成升级计划</a></li>
+<li><a href="#upgrade">upgrade —— 执行升级（唯一会真正改硬件的命令）</a></li>
+<li><a href="#report">report —— 生成报告</a></li>
+<li><a href="#job">job —— 查询与控制</a></li>
+<li><a href="#cleanup">cleanup —— 清理产物</a></li>
+</ul>
+</li>
+<li><a href="#cpld">只升 CPLD / 只升固件 / 两者同升</a></li>
+<li><a href="#_5">命令速查卡</a></li>
+<li><a href="#_6">走不下去时看哪里</a></li>
+</ul>
+  </nav>
+  <main>
+
+<blockquote>
+<p>写给<strong>要用命令行 / 接自动化流水线</strong>的工程师：照着做就能从 0 跑通一次刷写。</p>
+<p><strong>本文件只有操作步骤</strong>（敲哪条命令、看哪个输出）。
+某个功能为什么这么设计、出错后怎么定位，看 <code>docs/用户手册.html</code>（本手册是唯一权威）。
+图形界面用法看另一份：《快速上手 · GUI》（<code>快速上手_GUI.html</code>）。</p>
+</blockquote>
+<hr />
+<h2 id="_1">开工前</h2>
+<p>三样东西必须先有，缺一样都跑不通：</p>
+<table>
+<thead>
+<tr>
+<th>东西</th>
+<th>是什么</th>
+<th>在哪儿</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>主机清单</strong></td>
+<td>要刷哪些机器、怎么登录</td>
+<td><code>inventory/hosts.yaml</code></td>
+</tr>
+<tr>
+<td><strong>固件仓库</strong></td>
+<td>固件镜像 + <code>manifest.yaml</code> + <code>MANIFESTS.sha256</code></td>
+<td><code>firmware/&lt;类型&gt;/&lt;厂商&gt;/&lt;型号&gt;/&lt;版本&gt;/</code></td>
+</tr>
+<tr>
+<td><strong>主控工具库</strong></td>
+<td>厂商 CLI（<code>storcli64</code> / <code>ps3cli</code> / <code>sxecli</code> / <code>shcacli</code>）</td>
+<td><code>firmware/tools/</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-bash"># 环境自检：能看到 7 条命令就说明装好了
+fwmanager --help
+fwmanager --version
+
+# 仓库 / 清单 / 环境一次体检（不连服务器）
+python tools/easy.py doctor
+</code></pre>
+<blockquote>
+<p>📌 <strong>所有命令都在项目根目录下执行</strong>（能看到 <code>config/</code> 的地方）——
+<code>--settings</code> 的默认值是相对路径 <code>config/settings.yaml</code>。</p>
+</blockquote>
+<hr />
+<h2 id="_2">公共参数与约定</h2>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--settings FILE</code></td>
+<td>统一配置文件，默认 <code>config/settings.yaml</code></td>
+</tr>
+<tr>
+<td><code>--workspace DIR</code></td>
+<td>产物根目录，默认 <code>&lt;settings 所在目录&gt;/../workspace</code>（与 <code>config/</code> 平级，不在它里面）</td>
+</tr>
+<tr>
+<td><code>--format [text\|json]</code></td>
+<td>输出格式；<code>json</code> 给自动化流水线消费</td>
+</tr>
+<tr>
+<td><code>--hosts ID1,ID2</code></td>
+<td>本次只处理这几台主机</td>
+</tr>
+<tr>
+<td><code>--host-file FILE</code></td>
+<td>从文件读主机列表（每行一个 ID，<code>#</code> 开头是注释）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <code>--hosts</code> 与 <code>--host-file</code> <strong>互斥</strong>。写了清单里不存在的 ID 会<strong>直接报错</strong>，不会静默忽略。</p>
+<p>⚠️ <code>--workspace</code> / <code>--settings</code> 挂在 <code>job</code> <strong>组</strong>上，必须写在子命令<strong>之前</strong>：
+<code>fwmanager job --workspace ./workspace show JOB-2026...</code></p>
+</blockquote>
+<p><strong>退出码</strong></p>
+<table>
+<thead>
+<tr>
+<th>码</th>
+<th>含义</th>
+<th>码</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0</code></td>
+<td>成功</td>
+<td><code>3</code></td>
+<td>报告计数不守恒（<code>report</code>，缺陷请反馈）</td>
+</tr>
+<tr>
+<td><code>1</code></td>
+<td>通用失败</td>
+<td><code>4</code></td>
+<td>计划覆盖率低于阈值（<code>plan</code>）</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>参数误用</td>
+<td><code>5</code></td>
+<td>有设备需人工介入（<code>report</code> / <code>upgrade</code>）</td>
+</tr>
+<tr>
+<td><code>130</code></td>
+<td>被 Ctrl+C 中断</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>"点名口径"与"匹配口径"</strong>：<code>plan</code> / <code>upgrade</code> / <code>scan</code> / <code>distribute</code> 都支持
+<code>--product</code>（+ <code>--product-version</code>）点名要刷的型号与版本 —— 这与界面第 2 步完全一致；
+<strong>不给 <code>--product</code></strong> 时走"按硬件身份匹配"（适合脚本 / CI 全量跑）。</p>
+<hr />
+<h2 id="_3">标准五步</h2>
+<pre><code class="language-bash"># 第 0 步：环境自检（不连服务器）
+fwmanager --help
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --format json
+
+# 第 1 步：发现设备（只读）
+fwmanager scan -i inventory/hosts.yaml
+
+# 第 2 步：生成计划
+fwmanager plan -i inventory/hosts.yaml --firmware firmware -o plan.yaml
+
+# 第 3 步：空跑演练（只读，不碰硬件 —— 第一次一定要跑）
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --dry-run
+
+# 第 4 步：正式升级（另开一个窗口看进度）
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --yes
+fwmanager job show &lt;JOB-ID&gt; --follow
+
+# 第 5 步：出报告（默认三份全出：json / csv / html）
+fwmanager report --job &lt;JOB-ID&gt;
+</code></pre>
+<p><strong>点名口径的五步</strong>（现场明确知道要刷哪一版时用这套，与界面等价）：</p>
+<pre><code class="language-bash">fwmanager scan  -i inventory/hosts.yaml --product linkdata::2230-18i --firmware firmware
+fwmanager plan  -i inventory/hosts.yaml --firmware firmware \
+  --product linkdata::2230-18i --product-version linkdata::2230-18i=2.10.0.7 \
+  --reboot-for linkdata::2230-18i=yes -o plan.yaml
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware --product linkdata::2230-18i
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware
+</code></pre>
+<hr />
+<h2 id="_4">七条命令</h2>
+<h3 id="scan"><code>scan</code> —— 设备发现（只读）</h3>
+<pre><code class="language-bash">fwmanager scan -i inventory/hosts.yaml
+fwmanager scan -i inventory/hosts.yaml --hosts srv-001,srv-002 --format json -o scan.json
+
+# 按产品收窄（对齐界面「① 扫描设备」）
+fwmanager scan -i inventory/hosts.yaml --product broadcom::9500-8i
+
+# ①′：目标机还没装厂商 CLI 时，先把工具铺过去再自动重扫一次
+fwmanager scan -i inventory/hosts.yaml --product broadcom::9500-8i \
+  --firmware firmware --prime-tools
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>✅</td>
+<td>主机清单 YAML</td>
+</tr>
+<tr>
+<td><code>--hosts</code> / <code>--host-file</code></td>
+<td>➖</td>
+<td>限定范围（互斥）</td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td>➖</td>
+<td>按产品型号收窄（可多次）；<strong>不给＝全量搜索</strong></td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>➖</td>
+<td>配合 <code>--prime-tools</code> 点名要铺的版本；不给取最新版</td>
+</tr>
+<tr>
+<td><code>--firmware DIR</code></td>
+<td>➖</td>
+<td>固件仓库根：PCI→型号反查 + 工具库来源</td>
+</tr>
+<tr>
+<td><code>--prime-tools</code></td>
+<td>➖</td>
+<td>①′：发现「只能只读发现」（缺厂商 CLI）时先铺工具再重扫一次（<strong>只补一次</strong>；需同时给 <code>--product</code> 与 <code>--firmware</code>，缺了会明确提示）</td>
+</tr>
+<tr>
+<td><code>-o, --output FILE</code></td>
+<td>➖</td>
+<td>把发现结果写成 JSON</td>
+</tr>
+<tr>
+<td><code>--format [text\|json]</code></td>
+<td>➖</td>
+<td>默认 <code>text</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>发现结果<strong>自动入库</strong>，后面的 <code>plan</code> 不用再扫一遍；</li>
+<li>某台机器上部分 Adapter 失败不算整体失败；所有主机都失败时非零退出。</li>
+</ul>
+<h3 id="distribute"><code>distribute</code> —— 固件与工具分发（铺料）</h3>
+<p>只拷文件，<strong>一个字节都不写设备</strong>。对应界面「③ 固件及工具传送」。</p>
+<pre><code class="language-bash"># 先看要送什么、送到哪（不做任何传输）
+fwmanager distribute -i inventory/hosts.yaml \
+  --firmware firmware --remote-dir /opt/fwmanager/dist --dry-run
+
+# 真送（按产品点名：工具自动从主控工具库取）
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware \
+  --product broadcom::9500-8i --product-version broadcom::9500-8i=1.2.0
+
+# 只送工具（目标机没装厂商 CLI 的场合）
+fwmanager distribute -i inventory/hosts.yaml --tool /opt/tools/ps3cli
+
+# 只送某几个固件包（按 manifest id 点名）
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware \
+  --manifest-id linkdata-2230-18i-2.10.0.7
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>✅</td>
+<td>主机清单</td>
+</tr>
+<tr>
+<td><code>--firmware DIR</code></td>
+<td>➖</td>
+<td>固件仓库根；给了它才会分发镜像</td>
+</tr>
+<tr>
+<td><code>--manifest-id ID</code></td>
+<td>➖</td>
+<td>只分发这些 id（可重复）；不传＝全部已入库固件</td>
+</tr>
+<tr>
+<td><code>--tool FILE</code></td>
+<td>➖</td>
+<td>额外分发的厂商工具（可重复）；必须是本地已存在的文件</td>
+</tr>
+<tr>
+<td><code>--remote-dir DIR</code></td>
+<td>➖</td>
+<td>目标机目录，<strong>绝对路径</strong>；默认 <code>execution.distribute_dir</code></td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td>➖</td>
+<td>按产品点名（可多次）。给了它才<strong>按主机分范围</strong>：只送"机上有这款卡"的主机</td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>➖</td>
+<td>点名目标版本；不给取最新版</td>
+</tr>
+<tr>
+<td><code>--no-library-tools</code></td>
+<td>➖</td>
+<td>不从主控工具库自动取工具（只发 <code>--tool</code> 给的）</td>
+</tr>
+<tr>
+<td><code>--hosts</code> / <code>--host-file</code></td>
+<td>➖</td>
+<td>限定主机范围</td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>➖</td>
+<td>只列文件与主机，不做任何传输（<strong>不探网络</strong>）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>已存在且哈希一致的文件会跳过；</li>
+<li><strong>每台主机全有或全无</strong>：一个文件失败就中止该主机剩余传输，但不影响其它主机；</li>
+<li>传到一半断链会<strong>自动重连重试</strong>（<code>execution.max_upload_attempts</code>，默认 3 次尝试），
+  重连后先核对远端哈希，已经落地就直接算成功；</li>
+<li>传送<strong>不进状态机</strong>，所以 <code>Ctrl+C</code> 可以立即生效。</li>
+</ul>
+<blockquote>
+<p>💡 目标机 <code>/tmp</code> 若挂成 <code>noexec</code>，工具送过去也用不了 —— 把 <code>--remote-dir</code> 改到
+<code>/opt/fwmanager/dist</code> 这类可执行路径。</p>
+</blockquote>
+<h3 id="plan"><code>plan</code> —— 生成升级计划</h3>
+<pre><code class="language-bash"># 全量
+fwmanager plan -i inventory/hosts.yaml --firmware firmware -o plan.yaml
+
+# 只要 RAID 和 HBA，排除某个控制器
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --include device_type=raid,hba --exclude controller=c2
+
+# 需要重启才能激活的固件
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --reboot
+
+# 点名产品 + 目标版本，并逐产品决定是否重启
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --product broadcom::9500-8i --product-version broadcom::9500-8i=1.2.0 \
+  --reboot-for broadcom::9500-8i=yes
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>✅</td>
+<td>主机清单</td>
+</tr>
+<tr>
+<td><code>--firmware DIRECTORY</code></td>
+<td>✅</td>
+<td>固件仓库根目录（必须含 <code>MANIFESTS.sha256</code>）</td>
+</tr>
+<tr>
+<td><code>-o, --plan FILE</code></td>
+<td>➖</td>
+<td>计划文件输出；缺省 <code>plan.default_output</code>（默认 <code>plan.yaml</code>）</td>
+</tr>
+<tr>
+<td><code>--include KEY=VAL[,VAL]</code></td>
+<td>➖</td>
+<td>入选过滤，可多次</td>
+</tr>
+<tr>
+<td><code>--exclude KEY=VAL[,VAL]</code></td>
+<td>➖</td>
+<td>排除过滤，可多次，<strong>优先级高于 include</strong></td>
+</tr>
+<tr>
+<td><code>--component [firmware\|cpld\|both]</code></td>
+<td>➖</td>
+<td>刷哪个组件：固件（缺省）/ CPLD / 两者同升（先 CPLD 再固件，最后一次冷启动激活）</td>
+</tr>
+<tr>
+<td><code>--product KEY</code></td>
+<td>➖</td>
+<td>点名产品（可多次）；给了就只规划属于这些产品的设备，目标取点名版本</td>
+</tr>
+<tr>
+<td><code>--product-version KEY=VER</code></td>
+<td>➖</td>
+<td>为某产品点名目标版本；不给取最新版。<strong>同升时它仍指固件版本</strong></td>
+</tr>
+<tr>
+<td><code>--product-version-cpld KEY=VER</code></td>
+<td>➖</td>
+<td><code>--component both</code> 时 CPLD 的目标版本；<strong>缺了就报错，不替你猜</strong></td>
+</tr>
+<tr>
+<td><code>--reboot-for KEY=yes\|no</code></td>
+<td>➖</td>
+<td><strong>逐产品</strong>选「机器是否重启」；未指定的按 <code>--reboot/--no-reboot</code></td>
+</tr>
+<tr>
+<td><code>--hosts</code> / <code>--host-file</code></td>
+<td>➖</td>
+<td>主机级范围</td>
+</tr>
+<tr>
+<td><code>--reboot</code> / <code>--no-reboot</code></td>
+<td>➖</td>
+<td>升级完成后是否重启以激活新固件；<strong>缺省 <code>--no-reboot</code></strong></td>
+</tr>
+</tbody>
+</table>
+<p><code>--include</code> / <code>--exclude</code> 支持的 KEY：<code>host</code>、<code>device_type</code>、<code>vendor</code>、<code>model</code>、
+<code>controller</code>、<code>pci_address</code>。</p>
+<blockquote class="warn">
+<p>⚠️ <strong>计划条目上的 <code>reboot_after_upgrade</code> 是执行期唯一的重启口径</strong>。
+不带 <code>--product</code> 时由全局 <code>--reboot/--no-reboot</code> 决定；带 <code>--product</code> 时可用
+<code>--reboot-for &lt;型号&gt;=yes|no</code> 逐产品给。
+需要重启激活的固件忘了开，症状是"刷完了、版本却没变"。</p>
+<p>⚠️ <strong>一台机器上只要有一个产品选了「否」，这台机器就整机不重启</strong> —— 重启是整机动作。</p>
+</blockquote>
+<p><strong>退出码</strong>：<code>0</code> 正常；<code>4</code> 匹配率低于 <code>plan.min_match_ratio</code>（默认 0.9）。</p>
+<h3 id="upgrade"><code>upgrade</code> —— 执行升级（唯一会真正改硬件的命令）</h3>
+<pre><code class="language-bash"># ✅ 推荐：计划驱动
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware
+
+# 空跑演练（不碰硬件）
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --dry-run
+
+# 跳过执行前的一次性确认
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --yes
+
+# 覆盖软阻断（必须同时给 --reason）
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware \
+  --force NO_SPACE --reason &quot;客户已批准在维护窗口内执行&quot;
+
+# 某张卡失败后，同一台机器后续卡不再继续
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --fail-fast
+
+# 不传计划、按产品点名（对齐界面第 2 步）
+fwmanager upgrade -i inventory/hosts.yaml --firmware firmware \
+  --product broadcom::9500-8i --product-version broadcom::9500-8i=1.2.0
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--plan FILE</code></td>
+<td>指定计划文件执行（<strong>推荐</strong>）</td>
+</tr>
+<tr>
+<td><code>-i, --inventory FILE</code></td>
+<td>主机清单。<strong>即使传了 <code>--plan</code> 也必填</strong>（计划里不含连接信息）</td>
+</tr>
+<tr>
+<td><code>--firmware DIRECTORY</code></td>
+<td>固件仓库。<strong>即使传了 <code>--plan</code> 也必填</strong>（计划只记内容指纹，不记路径）</td>
+</tr>
+<tr>
+<td><code>--include</code> / <code>--exclude</code></td>
+<td><strong>仅在不传 <code>--plan</code> 时生效</strong></td>
+</tr>
+<tr>
+<td><code>--product</code> / <code>--product-version</code> / <code>--reboot-for</code></td>
+<td><strong>仅在不传 <code>--plan</code> 时生效</strong></td>
+</tr>
+<tr>
+<td><code>--dry-run</code></td>
+<td>只读演练，跳过上传 / 刷写 / 重启，但仍校验 Manifest</td>
+</tr>
+<tr>
+<td><code>--force CODE[,CODE]</code></td>
+<td>仅能覆盖<strong>软阻断</strong>错误码，且必须搭配 <code>--reason</code></td>
+</tr>
+<tr>
+<td><code>--reason TEXT</code></td>
+<td>覆盖原因，写入 Job 记录与设备日志</td>
+</tr>
+<tr>
+<td><code>--confirm-reboot TASK_ID</code></td>
+<td><strong>已废弃</strong>，仅为兼容旧脚本保留，不再影响执行</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>跳过执行前的一次性确认（含高风险设备的整体确认）</td>
+</tr>
+<tr>
+<td><code>--reboot</code> / <code>--no-reboot</code></td>
+<td><strong>仅在不传 <code>--plan</code> 时生效</strong>，缺省 <code>--no-reboot</code></td>
+</tr>
+<tr>
+<td><code>--keep-going</code> / <code>--fail-fast</code></td>
+<td>同主机后续 Task 是否继续，默认 <code>keep-going</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <strong>只有 2 个软阻断码可以 <code>--force</code></strong>：<code>NO_SPACE</code>（空间不足）、
+<code>ROLLBACK_NO_ARTIFACT</code>（保留字段，当前版本不触发）。其余全是硬阻断。
+<strong><code>ARRAY_DEGRADED</code>（阵列降级 / 重建中）只是告警</strong> —— 不阻断，也不接受 <code>--force</code>。</p>
+</blockquote>
+<p>执行前会做：<strong>批量能力预检</strong> → 一次性确认 → 计划一致性硬校验 → 逐设备预检
+（含冷启动通道）→ 备份 → 上传（校验远端哈希）→ 刷写（下发前复校哈希）→
+验证（重新发现 + 逐控制器比对版本）。
+<code>Ctrl+C</code> 优雅中断，退出码 <code>130</code>；<strong>取消只在 Task 边界生效，进行中的刷写永不打断</strong>。</p>
+<h3 id="report"><code>report</code> —— 生成报告</h3>
+<pre><code class="language-bash">fwmanager report --job JOB-20260919T030734-GERRY-PC-001
+fwmanager report --job &lt;JOB-ID&gt; --format html
+fwmanager report --job &lt;JOB-ID&gt; --stdout-json | jq '.counts'
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>必填</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--job TEXT</code></td>
+<td>✅</td>
+<td>目标 Job ID</td>
+</tr>
+<tr>
+<td><code>--format [json\|csv\|html]</code></td>
+<td>➖</td>
+<td>可写多次；<strong>缺省 = 三份全出</strong></td>
+</tr>
+<tr>
+<td><code>--stdout-json</code></td>
+<td>➖</td>
+<td>把 JSON 报告打到标准输出</td>
+</tr>
+</tbody>
+</table>
+<p>报告按最终态归类统计，<strong>计数必须守恒</strong>（各分类之和 == Task 总数）；不守恒会拒绝生成
+并以<strong>退出码 3</strong> 结束。退出码：<code>0</code> 成功；<code>1</code> Job 状态为失败类；<code>3</code> 不守恒；<code>5</code> 有 CRITICAL 项。</p>
+<h3 id="job"><code>job</code> —— 查询与控制</h3>
+<pre><code class="language-bash"># 查看详情（JOB_ID 是位置参数）
+fwmanager job show JOB-20260919T030734-GERRY-PC-001
+fwmanager job show &lt;JOB-ID&gt; --follow               # 持续刷新
+fwmanager job show &lt;JOB-ID&gt; --follow --interval 5  # 每 5 秒刷新
+
+# 列出历史 Job
+fwmanager job list --limit 10 --format json
+
+# 取消（只在 Task 边界生效）
+fwmanager job cancel &lt;JOB-ID&gt; --yes
+
+# 崩溃后断点恢复：重新发现硬件读真实版本 + 逐 Task 判定 + 接管陈旧锁
+fwmanager job recover &lt;JOB-ID&gt; -i inventory/hosts.yaml            # 只报告，不改状态
+fwmanager job recover &lt;JOB-ID&gt; -i inventory/hosts.yaml --apply --yes
+
+# 查看 / 闭环未闭环的残迹 Task（解开 TASK_CONFLICT 硬阻断）
+fwmanager job orphans                    # 只列出，不写库
+fwmanager job orphans --apply --yes      # 真正闭环
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>子命令</th>
+<th>参数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show JOB_ID</code></td>
+<td><code>--follow</code>、<code>--interval FLOAT</code>（默认 2.0，最小 0.2）、<code>--format [text\|json]</code></td>
+</tr>
+<tr>
+<td><code>list</code></td>
+<td><code>--limit INTEGER</code>（默认 50）、<code>--format [text\|json]</code></td>
+</tr>
+<tr>
+<td><code>cancel JOB_ID</code></td>
+<td><code>--yes</code></td>
+</tr>
+<tr>
+<td><code>recover JOB_ID</code></td>
+<td><code>-i/--inventory</code>、<code>--timeout INTEGER</code>、<code>--apply</code>、<code>--yes</code>、<code>--format</code></td>
+</tr>
+<tr>
+<td><code>orphans</code></td>
+<td><code>--stale-minutes INTEGER</code>（默认 60）、<code>--job</code>、<code>--apply</code>、<code>--yes</code>、<code>--note</code>、<code>--format</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>⚠️ <code>recover</code> 缺省<strong>只报告</strong>：要看它给的判定，确认后才加 <code>--apply</code> 落库。
+⚠️ <code>orphans --stale-minutes</code> 调小会误伤正在慢执行的 Job。</p>
+</blockquote>
+<h3 id="cleanup"><code>cleanup</code> —— 清理产物</h3>
+<pre><code class="language-bash">fwmanager cleanup                                  # 预演，不删任何东西（默认行为）
+fwmanager cleanup --apply                          # 确认无误后再真删
+fwmanager cleanup --keep-jobs 10 --keep-days 30 --apply --yes
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--apply</code></td>
+<td><strong>真正执行删除</strong>。不加则仅预演</td>
+</tr>
+<tr>
+<td><code>--keep-jobs INTEGER</code></td>
+<td>保留最近 N 个 Job</td>
+</tr>
+<tr>
+<td><code>--keep-days INTEGER</code></td>
+<td>保留最近 N 天内有活动的 Job</td>
+</tr>
+<tr>
+<td><code>--yes</code></td>
+<td>跳过二次确认（<strong>不豁免任何 Job</strong>）</td>
+</tr>
+</tbody>
+</table>
+<blockquote class="warn">
+<p>🛡️ <strong>有未闭环 Task 的 Job 永远不会被删除</strong>（硬约束，改配置也不生效）。
+推荐流程：先跑一次不带 <code>--apply</code> 的，把列出来的路径看一遍再加 <code>--apply</code>。</p>
+</blockquote>
+<hr />
+<h2 id="cpld">只升 CPLD / 只升固件 / 两者同升</h2>
+<p><code>plan</code> 的 <code>--component</code> 决定刷哪几个组件，默认 <code>firmware</code>：</p>
+<pre><code class="language-bash"># 只升固件（缺省）
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --product linkdata::3260-10i --product-version linkdata::3260-10i=2.10.0.6
+
+# 只升 CPLD：--product-version 指向 CPLD 那份包的目录
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --component cpld \
+  --product linkdata::3260-10i --product-version linkdata::3260-10i=cpld-V18
+
+# 两者同升：先 CPLD、再固件，最后掉电冷启动一次激活（顺序固定）
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --component both \
+  --product linkdata::3260-10i \
+  --product-version linkdata::3260-10i=2.10.0.6 \
+  --product-version-cpld linkdata::3260-10i=cpld-V18
+</code></pre>
+<ul>
+<li><code>--component</code> 对<strong>点名口径</strong>与<strong>匹配口径</strong>都生效：匹配口径下它把仓库按组件分区，
+  避免同卡的固件包与 CPLD 包互相判歧义；</li>
+<li><strong>同升顺序固定</strong>：先 CPLD、再固件，中间不复位，最后只激活一次；</li>
+<li><strong>CPLD 要掉电冷启动才生效</strong> —— 普通重启不算生效；</li>
+<li>匹配口径下同升要求两个组件<strong>各自唯一命中</strong>；只锁到一半的设备不进计划，并打印缺哪个组件；</li>
+<li>半途失败不自动回滚：CPLD 成功、固件失败会写明"CPLD 已刷、固件未刷"；
+  CPLD 失败则后续组件不再下发刷写命令；</li>
+<li>只有 Linkdata（<code>ps3cli</code>）声明了 CPLD 能力，其他厂商会在计划期被
+  <code>COMPONENT_COMMAND_MISSING</code> 阻断。</li>
+</ul>
+<hr />
+<h2 id="_5">命令速查卡</h2>
+<pre><code class="language-bash"># ── 发现 ──────────────────────────────────────────────
+fwmanager scan -i inventory/hosts.yaml
+fwmanager scan -i inventory/hosts.yaml --hosts srv-001,srv-002 --format json
+fwmanager scan -i inventory/hosts.yaml --product linkdata::2230-18i --firmware firmware --prime-tools
+
+# ── 分发（铺料，不写设备）────────────────────────────────
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware --dry-run
+fwmanager distribute -i inventory/hosts.yaml --firmware firmware --product linkdata::2230-18i
+fwmanager distribute -i inventory/hosts.yaml --tool /opt/tools/ps3cli --remote-dir /opt/fwmanager/dist
+
+# ── 计划 ──────────────────────────────────────────────
+fwmanager plan -i inventory/hosts.yaml --firmware firmware -o plan.yaml
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --include device_type=raid,hba
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --exclude controller=c2
+fwmanager plan -i inventory/hosts.yaml --firmware firmware --reboot
+fwmanager plan -i inventory/hosts.yaml --firmware firmware \
+  --component both --product linkdata::3260-10i \
+  --product-version linkdata::3260-10i=2.10.0.6 \
+  --product-version-cpld linkdata::3260-10i=cpld-V18
+
+# ── 演练 ──────────────────────────────────────────────
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --dry-run
+
+# ── 升级 ──────────────────────────────────────────────
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --yes
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware --fail-fast
+fwmanager upgrade --plan plan.yaml -i inventory/hosts.yaml --firmware firmware \
+  --force NO_SPACE --reason &quot;已确认临时空间充足&quot;
+
+# ── 查询 / 恢复 ────────────────────────────────────────
+fwmanager job list --limit 10
+fwmanager job show JOB-20260919T030734-GERRY-PC-001 --follow
+fwmanager job cancel JOB-20260919T030734-GERRY-PC-001 --yes
+fwmanager job recover JOB-20260919T030734-GERRY-PC-001 -i inventory/hosts.yaml
+fwmanager job orphans --apply --yes
+
+# ── 报告 ──────────────────────────────────────────────
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001 --format html
+fwmanager report --job JOB-20260919T030734-GERRY-PC-001 --stdout-json
+
+# ── 清理 ──────────────────────────────────────────────
+fwmanager cleanup
+fwmanager cleanup --apply --yes
+fwmanager cleanup --keep-jobs 10 --keep-days 30 --apply
+
+# ── 图形界面 ──────────────────────────────────────────
+fwmanager-gui
+
+# ── 仓库维护（不属于 fwmanager 命令）────────────────────
+python scripts/build_manifest_index.py firmware     # 重建 MANIFESTS.sha256
+python tools/easy.py doctor                         # 环境 / 仓库体检
+</code></pre>
+<p><strong>环境变量（凭据）</strong></p>
+<pre><code class="language-bash">export FWMANAGER_SRV001_PASSWORD='...'     # 单台主机密码（主机 ID 大写）
+export FWMANAGER_SSH_PASSWORD='...'        # 所有主机共用密码
+export FWMANAGER_SSH_PRIVATE_KEY='...'     # 所有主机共用私钥
+</code></pre>
+<hr />
+<h2 id="_6">走不下去时看哪里</h2>
+<pre><code>① 看退出码 → 4 = 仓库/清单有问题；5 = 有人要去现场；3 = 报告缺陷（请反馈）
+      ↓
+② 看终端最后几行输出 → 通常直接写了原因
+      ↓
+③ reports/&lt;JOB_ID&gt;/summary.html → 哪些设备、什么错误码（最直观）
+      ↓
+④ logs/&lt;JOB_ID&gt;/&lt;主机&gt;/&lt;设备&gt;/*.log → 具体哪一步失败
+      ↓
+⑤ 命令失败时日志里会多出 `⚠ 失败原因：…` 与 `⚠ 输出末尾：…` 两行
+   —— 要发给厂商的就是这两行
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>先试这个</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TOOL_MISSING</code></td>
+<td><code>distribute --tool …</code> 把厂商 CLI 送过去，再 <code>scan</code></td>
+</tr>
+<tr>
+<td><code>STALE_PLAN</code></td>
+<td>硬件身份变了：重新 <code>scan</code> + <code>plan</code></td>
+</tr>
+<tr>
+<td><code>TASK_CONFLICT</code></td>
+<td><code>job orphans</code> 看残迹，确认后 <code>--apply</code> 闭环</td>
+</tr>
+<tr>
+<td><code>COLD_BOOT_CHANNEL_UNAVAILABLE</code></td>
+<td>冷启动通道不通：配 <code>bmc_address</code> 或给目标机装 <code>ipmitool</code></td>
+</tr>
+<tr>
+<td>主控崩了 / Job 卡住</td>
+<td><code>job recover &lt;JOB-ID&gt; -i …</code> 先看判定，再加 <code>--apply</code></td>
+</tr>
+<tr>
+<td>其它</td>
+<td>打开 <code>docs/用户手册.html</code> 第 10 章（报错对照表）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+  </main>
+</div>
+</body>
+</html>

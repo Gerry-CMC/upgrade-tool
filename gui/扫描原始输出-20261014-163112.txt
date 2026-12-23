@@ -1,0 +1,858 @@
+# FirmwareManager —— 扫描原始输出（排障用）
+# 导出时间：2026-10-14T16:31:17
+# 下面是厂商工具（storcli64 / ps3cli…）在目标机上的原始打印。
+# 界面上某一列显示得不对时，把这个文件发给维护方即可定位。
+
+===== 主机 srv-002 · LinkdataRAIDAdapter =====
+CLI Version      = 2.10.0.6 Sep 08 2026 14:05:58
+Operating System = Linux 5.14.0-427.13.1.el9_4.x86_64
+System Time      = 2026-10-14 16:11:49
+Controller 0:
+------------
+    Status      = Success
+    Description = None
+    Basics:
+    ------
+        Controller                   = 0
+        Brand                        = Linkdata
+        Product Name                 = 3260-10i 4G
+        Chip Name                    = ROC 3250
+        Serial Number                = P020102200000017
+        Current Controller Date/Time = 2026-10-14 08:11:47
+        Current System Date/Time     = 2026-10-14 16:11:49
+        SAS Address                  = 5249d2a30001b28a
+        Mfg Date                     = 00/00/00
+        Rework Date                  = 00/00/00
+        Revision No.                 = 1.0
+        Operation Mode               = RAID
+        Power Mode                   = HP
+    Version:
+    -------
+        Firmware Version   = 2.10.0.6
+        CPLD Version       = V18
+        SBR Version        = SBR_1.1.4.0_0.0.0_Re
+        SPL Version        = PreOS_1.3.3.0_0.1.3_Re
+        Boot Block Version = 1.3.3.0
+        BIOS Version       = 2.10.0.6
+        HII Version        = 2.10.0.6
+        NVDATA Version     = 2.10.0.6
+        Driver Name        = ps3stor
+        Driver Version     = 2.8.0.7
+    Bus:
+    ---
+        PCI Address      = 0000:c1:00.0
+        Vendor ID        = 0x1ff2
+        Device ID        = 0x30a2
+        SubVendor ID     = 0x1ff2
+        SubDevice ID     = 0x0b22
+        Host Interface   = PCI_E
+        Device Interface = SAS_12G
+        Bus Number       = 193
+        Device Number    = 0
+        Function Number  = 0
+        Domain ID        = 0
+    Pending Images in Flash:
+    -----------------------
+        Image Name = None
+    Status:
+    ------
+        Controller Status                = Optimal
+        OCM Correctable Errors           = 0
+        DDR Correctable Errors           = 0
+        CPU Cache Correctable Errors     = 0
+        OCM Uncorrectable Errors         = 0
+        DDR Uncorrectable Errors         = 0
+        CPU Cache Uncorrectable Errors   = 0
+        OCM ECC Bucket Count             = 0
+        DDR ECC Bucket Count             = 0
+        CPU Cache ECC Bucket Count       = 0
+        Any Offline VD Cache Preserved   = No
+        BBU Status                       = N/A
+        PD Firmware Download in Progress = No
+        Support PD Firmware Download     = Yes
+        Onboard Flash Status             = Normal
+    Supported Adapter Operations:
+    ----------------------------
+        Rebuild Rate                                    = Yes
+        CC Rate                                         = Yes
+        BGI Rate                                        = Yes
+        Migration Rate                                  = Yes
+        PR Rate                                         = Yes
+        Alarm Control                                   = Yes
+        BBU                                             = Yes
+        Spanning                                        = No
+        Dedicated Hot Spare                             = No
+        Revertible Hot Spares                           = No
+        Foreign Config Import                           = Yes
+        Allow Mixed Redundancy on Array                 = No
+        Global Hot Spares                               = No
+        Support SCSI Passthrough                        = Yes
+        Support SMP Passthrough                         = No
+        Support STP Passthrough                         = Yes
+        Support more than 8 PHYs                        = No
+        FW and Event Time in GMT                        = Yes
+        Support Enclosure Enumeration                   = No
+        Support Allowed Operations                      = Yes
+        Abort CC on Error                               = Yes
+        Support Multipath                               = No
+        Support Odd & Even Drive Count in RAID1E        = Yes
+        Support Encryption                              = Yes
+        Support the OCE without Adding Drives           = Yes
+        Support PI                                      = No
+        Support VDPI Type1                              = No
+        Support VDPI Type2                              = No
+        Support VDPI Type3                              = No
+        Support VD BBM Info                             = Yes
+        Support Suspend Resume BG Ops                   = Yes
+        Support Emergency Spares                        = No
+        Support Set Link Speed                          = Yes
+        Clear Controller Event                          = Yes
+        Save Controller Event                           = Yes
+        SCSI Unmap                                      = Yes
+        Support JBOD                                    = Yes
+        Support SSD Patrol Read                         = Yes
+        Support Reset Now                               = Yes
+        Dedicated Hot Spares Limited                    = No
+        Point in Time Progress                          = Yes
+        Extended VD                                     = Yes
+        Support Config Auto Balance                     = No
+        Support Uneven Span                             = No
+        Support Maintenance Mode                        = No
+        Support Ext Enclosure                           = No
+        Support Force Flash                             = Yes
+        Support Large IO Support                        = No
+        Support Drive Activity LED Setting              = No
+        Support Flush Write Verify                      = No
+        Support CPLD Update                             = Yes
+        Support Discard Cache During VD Delete          = Yes
+        Support Large QD Support                        = Yes
+        Support Ctrl Info Extended                      = Yes
+        Support Snapshot                                = Yes
+        Support Dual FW Image                           = Yes
+        Support PSOC Update                             = No
+        Support Secure Boot                             = Yes
+        Support PHY Current Speed                       = Yes
+        Support Lane Current Speed                      = Yes
+        Support NVMe Width                              = Yes
+        Support Lane Device Type                        = Yes
+        Support NVMe Repair                             = Yes
+        Support Smart Poll Interval for Direct Attached = Yes
+    Supported PD Operations:
+    -----------------------
+        Force Online               = Yes
+        Force Offline              = Yes
+        Force Rebuild              = Yes
+        Support Force Failed       = No
+        Support Force UGood        = Yes
+        Support Missing Replace    = Yes
+        Support Clear              = Yes
+        Support Locate             = Yes
+        Support Power State        = Yes
+        Set Power State for Cfg    = Yes
+        Support T10 Power State    = No
+        Support Temperature        = Yes
+        Support Max Rate SATA      = Yes
+        Support Parallel FW Update = Yes
+        Support SSD Wear Gauge     = No
+    Supported VD Operations:
+    -----------------------
+        Read Policy                               = Yes
+        Write Policy                              = Yes
+        Access Policy                             = Yes
+        Disk Cache Policy                         = Yes
+        Migration                                 = Yes
+        Support Locate                            = Yes
+        Support CC                                = Yes
+        Allow Ctrl Encryption                     = Yes
+        Enable VD BBM                             = Yes
+        Power Savings                             = No
+        Support Break Mirror                      = No
+        Support VD Discard Cache During VD Delete = Yes
+        Support VD Hide                           = Yes
+        Support VD SCSI Unmap                     =
+
+===== 主机 srv-004 · Ps3HBAAdapter =====
+CLI Version      = 2.10.0.7 Sep 23 2026 13:41:55
+Operating System = Linux 5.14.0-162.6.1.el9_1.x86_64
+System Time      = 2026-10-14 04:11:49
+Controller 0:
+------------
+    Status      = Success
+    Description = None
+    Basics:
+    ------
+        Controller                   = 0
+        Brand                        = Linkdata
+        Product Name                 = 2230-18i
+        Chip Name                    = IOC 2250
+        Serial Number                = P020100300000122
+        Current Controller Date/Time = 2026-10-14 08:11:43
+        Current System Date/Time     = 2026-10-14 04:11:49
+        SAS Address                  = 5249d2a200000186
+        Mfg Date                     = 00/00/00
+        Rework Date                  = 00/00/00
+        Revision No.                 = 1.0
+        Operation Mode               = RAID
+        Power Mode                   = HP
+    Version:
+    -------
+        Firmware Version   = 2.10.0.7
+        CPLD Version       = V10
+        SBR Version        = SBR_1.1.4.0_0.0.0_Re
+        SPL Version        = PreOS_1.2.12.0_0.0.4_Re
+        Boot Block Version = 1.2.12.0
+        BIOS Version       = 2.10.0.7
+        HII Version        = 2.10.0.7
+        NVDATA Version     = 2.10.0.7
+        Driver Name        = ps3stor
+        Driver Version     = 2.10.0.6
+    Bus:
+    ---
+        PCI Address      = 0000:27:00.0
+        Vendor ID        = 0x1ff2
+        Device ID        = 0x20a2
+        SubVendor ID     = 0x1ff2
+        SubDevice ID     = 0x0a21
+        Host Interface   = PCI_E
+        Device Interface = SAS_12G
+        Bus Number       = 39
+        Device Number    = 0
+        Function Number  = 0
+        Domain ID        = 0
+    Pending Images in Flash:
+    -----------------------
+        Image Name = None
+    Status:
+    ------
+        Controller Status                = Optimal
+        OCM Correctable Errors           = 0
+        CPU Cache Correctable Errors     = 0
+        OCM Uncorrectable Errors         = 0
+        CPU Cache Uncorrectable Errors   = 0
+        OCM ECC Bucket Count             = 0
+        CPU Cache ECC Bucket Count       = 0
+        PD Firmware Download in Progress = No
+        Support PD Firmware Download     = Yes
+    Supported Adapter Operations:
+    ----------------------------
+        Rebuild Rate                                    = Yes
+        CC Rate                                         = Yes
+        BGI Rate                                        = Yes
+        PR Rate                                         = Yes
+        Alarm Control                                   = Yes
+        Spanning                                        = No
+        Dedicated Hot Spare                             = No
+        Revertible Hot Spares                           = No
+        Foreign Config Import                           = Yes
+        Allow Mixed Redundancy on Array                 = No
+        Global Hot Spares                               = No
+        Support SCSI Passthrough                        = Yes
+        Support SMP Passthrough                         = No
+        Support STP Passthrough                         = Yes
+        Support more than 8 PHYs                        = No
+        FW and Event Time in GMT                        = Yes
+        Support Enclosure Enumeration                   = No
+        Support Allowed Operations                      = Yes
+        Abort CC on Error                               = Yes
+        Support Multipath                               = No
+        Support Odd & Even Drive Count in RAID1E        = Yes
+        Support the OCE without Adding Drives           = Yes
+        Support PI                                      = No
+        Support VDPI Type1                              = No
+        Support VDPI Type2                              = No
+        Support VDPI Type3                              = No
+        Support VD BBM Info                             = No
+        Support Suspend Resume BG Ops                   = Yes
+        Support Emergency Spares                        = No
+        Support Set Link Speed                          = Yes
+        Clear Controller Event                          = Yes
+        Save Controller Event                           = Yes
+        SCSI Unmap                                      = Yes
+        Support JBOD                                    = No
+        Support SSD Patrol Read                         = Yes
+        Support Reset Now                               = Yes
+        Dedicated Hot Spares Limited                    = No
+        Point in Time Progress                          = Yes
+        Support Uneven Span                             = No
+        Support Maintenance Mode                        = No
+        Support Ext Enclosure                           = No
+        Support Force Flash                             = Yes
+        Support Large IO Support                        = No
+        Support Drive Activity LED Setting              = No
+        Support Flush Write Verify                      = No
+        Support CPLD Update                             = Yes
+        Support Large QD Support                        = Yes
+        Support Ctrl Info Extended                      = Yes
+        Support Snapshot                                = Yes
+        Support Dual FW Image                           = Yes
+        Support PSOC Update                             = No
+        Support Secure Boot                             = Yes
+        Support PHY Current Speed                       = Yes
+        Support Lane Current Speed                      = Yes
+        Support NVMe Width                              = Yes
+        Support Lane Device Type                        = Yes
+        Support NVMe Repair                             = No
+        Support Smart Poll Interval for Direct Attached = Yes
+    Supported PD Operations:
+    -----------------------
+        Force Online               = Yes
+        Force Offline              = Yes
+        Force Rebuild              = Yes
+        Support Force Failed       = No
+        Support Force Ready        = Yes
+        Support Missing Replace    = Yes
+        Support Clear              = No
+        Support Locate             = No
+        Support Power State        = Yes
+        Set Power State for Cfg    = Yes
+        Support T10 Power State    = No
+        Support Temperature        = Yes
+        Support Max Rate SATA      = Yes
+        Support Parallel FW Update = No
+        Support SSD Wear Gauge     = No
+    Supported VD Operations:
+    -----------------------
+        Access Policy         = Yes
+        Disk Cache Policy     = Yes
+        Support Locate        = No
+        Support CC            = Yes
+        Allow Ctrl Encryption = No
+        Power Savings         = No
+        Support Break Mirror  = No
+        Support VD SCSI Unmap = Yes
+    HwCfg:
+    -----
+        Alarm                              = On
+        Serial Debugger                    = Present
+        NVRAM Size                         = 128 KB
+        Flash Size                         = 64 MB
+        On Board Memory Size               = 0 MB
+        Temperature Sensor for Chip        = Present
+        Temperature Sensor for Board       = Absent
+        Upgradable CPLD                    = Present
+        Chip Temperature (Degree Celsius)  = 45
+        Board Temperature (Degree Celsius) = N/A
+    Policies:
+    --------
+        Policies Table:
+        --------------
+            +-----------------------------------------------+
+            |Policy                        |Current |Default|
+            +------------------------------+--------+-------+
+            |Predictive Fail Poll Interval |N/A     |-      |
+            |RebuildRate                   |50%     |50%    |
+            |PRRate                        |50%     |50%    |
+            |BGIRate                       |50%     |50%    |
+            |CCRate                        |50%     |50%    |
+            +--------------------------------------
+
+===== 主机 srv-004 · LinkdataRAIDAdapter =====
+CLI Version      = 2.10.0.7 Sep 23 2026 13:41:55
+Operating System = Linux 5.14.0-162.6.1.el9_1.x86_64
+System Time      = 2026-10-14 04:11:49
+Controller 0:
+------------
+    Status      = Success
+    Description = None
+    Basics:
+    ------
+        Controller                   = 0
+        Brand                        = Linkdata
+        Product Name                 = 2230-18i
+        Chip Name                    = IOC 2250
+        Serial Number                = P020100300000122
+        Current Controller Date/Time = 2026-10-14 08:11:43
+        Current System Date/Time     = 2026-10-14 04:11:49
+        SAS Address                  = 5249d2a200000186
+        Mfg Date                     = 00/00/00
+        Rework Date                  = 00/00/00
+        Revision No.                 = 1.0
+        Operation Mode               = RAID
+        Power Mode                   = HP
+    Version:
+    -------
+        Firmware Version   = 2.10.0.7
+        CPLD Version       = V10
+        SBR Version        = SBR_1.1.4.0_0.0.0_Re
+        SPL Version        = PreOS_1.2.12.0_0.0.4_Re
+        Boot Block Version = 1.2.12.0
+        BIOS Version       = 2.10.0.7
+        HII Version        = 2.10.0.7
+        NVDATA Version     = 2.10.0.7
+        Driver Name        = ps3stor
+        Driver Version     = 2.10.0.6
+    Bus:
+    ---
+        PCI Address      = 0000:27:00.0
+        Vendor ID        = 0x1ff2
+        Device ID        = 0x20a2
+        SubVendor ID     = 0x1ff2
+        SubDevice ID     = 0x0a21
+        Host Interface   = PCI_E
+        Device Interface = SAS_12G
+        Bus Number       = 39
+        Device Number    = 0
+        Function Number  = 0
+        Domain ID        = 0
+    Pending Images in Flash:
+    -----------------------
+        Image Name = None
+    Status:
+    ------
+        Controller Status                = Optimal
+        OCM Correctable Errors           = 0
+        CPU Cache Correctable Errors     = 0
+        OCM Uncorrectable Errors         = 0
+        CPU Cache Uncorrectable Errors   = 0
+        OCM ECC Bucket Count             = 0
+        CPU Cache ECC Bucket Count       = 0
+        PD Firmware Download in Progress = No
+        Support PD Firmware Download     = Yes
+    Supported Adapter Operations:
+    ----------------------------
+        Rebuild Rate                                    = Yes
+        CC Rate                                         = Yes
+        BGI Rate                                        = Yes
+        PR Rate                                         = Yes
+        Alarm Control                                   = Yes
+        Spanning                                        = No
+        Dedicated Hot Spare                             = No
+        Revertible Hot Spares                           = No
+        Foreign Config Import                           = Yes
+        Allow Mixed Redundancy on Array                 = No
+        Global Hot Spares                               = No
+        Support SCSI Passthrough                        = Yes
+        Support SMP Passthrough                         = No
+        Support STP Passthrough                         = Yes
+        Support more than 8 PHYs                        = No
+        FW and Event Time in GMT                        = Yes
+        Support Enclosure Enumeration                   = No
+        Support Allowed Operations                      = Yes
+        Abort CC on Error                               = Yes
+        Support Multipath                               = No
+        Support Odd & Even Drive Count in RAID1E        = Yes
+        Support the OCE without Adding Drives           = Yes
+        Support PI                                      = No
+        Support VDPI Type1                              = No
+        Support VDPI Type2                              = No
+        Support VDPI Type3                              = No
+        Support VD BBM Info                             = No
+        Support Suspend Resume BG Ops                   = Yes
+        Support Emergency Spares                        = No
+        Support Set Link Speed                          = Yes
+        Clear Controller Event                          = Yes
+        Save Controller Event                           = Yes
+        SCSI Unmap                                      = Yes
+        Support JBOD                                    = No
+        Support SSD Patrol Read                         = Yes
+        Support Reset Now                               = Yes
+        Dedicated Hot Spares Limited                    = No
+        Point in Time Progress                          = Yes
+        Support Uneven Span                             = No
+        Support Maintenance Mode                        = No
+        Support Ext Enclosure                           = No
+        Support Force Flash                             = Yes
+        Support Large IO Support                        = No
+        Support Drive Activity LED Setting              = No
+        Support Flush Write Verify                      = No
+        Support CPLD Update                             = Yes
+        Support Large QD Support                        = Yes
+        Support Ctrl Info Extended                      = Yes
+        Support Snapshot                                = Yes
+        Support Dual FW Image                           = Yes
+        Support PSOC Update                             = No
+        Support Secure Boot                             = Yes
+        Support PHY Current Speed                       = Yes
+        Support Lane Current Speed                      = Yes
+        Support NVMe Width                              = Yes
+        Support Lane Device Type                        = Yes
+        Support NVMe Repair                             = No
+        Support Smart Poll Interval for Direct Attached = Yes
+    Supported PD Operations:
+    -----------------------
+        Force Online               = Yes
+        Force Offline              = Yes
+        Force Rebuild              = Yes
+        Support Force Failed       = No
+        Support Force Ready        = Yes
+        Support Missing Replace    = Yes
+        Support Clear              = No
+        Support Locate             = No
+        Support Power State        = Yes
+        Set Power State for Cfg    = Yes
+        Support T10 Power State    = No
+        Support Temperature        = Yes
+        Support Max Rate SATA      = Yes
+        Support Parallel FW Update = No
+        Support SSD Wear Gauge     = No
+    Supported VD Operations:
+    -----------------------
+        Access Policy         = Yes
+        Disk Cache Policy     = Yes
+        Support Locate        = No
+        Support CC            = Yes
+        Allow Ctrl Encryption = No
+        Power Savings         = No
+        Support Break Mirror  = No
+        Support VD SCSI Unmap = Yes
+    HwCfg:
+    -----
+        Alarm                              = On
+        Serial Debugger                    = Present
+        NVRAM Size                         = 128 KB
+        Flash Size                         = 64 MB
+        On Board Memory Size               = 0 MB
+        Temperature Sensor for Chip        = Present
+        Temperature Sensor for Board       = Absent
+        Upgradable CPLD                    = Present
+        Chip Temperature (Degree Celsius)  = 45
+        Board Temperature (Degree Celsius) = N/A
+    Policies:
+    --------
+        Policies Table:
+        --------------
+            +-----------------------------------------------+
+            |Policy                        |Current |Default|
+            +------------------------------+--------+-------+
+            |Predictive Fail Poll Interval |N/A     |-      |
+            |RebuildRate                   |50%     |50%    |
+            |PRRate                        |50%     |50%    |
+            |BGIRate                       |50%     |50%    |
+            |CCRate                        |50%     |50%    |
+            +--------------------------------------
+
+===== 主机 srv-005 · Ps3HBAAdapter =====
+CLI Version      = 2.10.0.7 Sep 23 2026 13:41:55
+Operating System = Linux 5.14.0-162.6.1.el9_1.x86_64
+System Time      = 2026-10-14 16:09:15
+Controller 0:
+------------
+    Status      = Success
+    Description = None
+    Basics:
+    ------
+        Controller                   = 0
+        Brand                        = Linkdata
+        Product Name                 = 3260-18i 8G
+        Chip Name                    = ROC 3250
+        Serial Number                = P020102100000013
+        Current Controller Date/Time = 2026-10-14 08:09:13
+        Current System Date/Time     = 2026-10-14 16:09:15
+        SAS Address                  = 5249d2a30001b232
+        Mfg Date                     = 00/00/00
+        Rework Date                  = 00/00/00
+        Revision No.                 = 1.0
+        Operation Mode               = RAID
+        Power Mode                   = HP
+    Version:
+    -------
+        Firmware Version   = 2.10.0.7
+        CPLD Version       = V17
+        SBR Version        = SBR_1.1.4.0_0.0.0_Re
+        SPL Version        = PreOS_1.3.3.0_0.1.4_Re
+        Boot Block Version = 1.3.3.0
+        BIOS Version       = 2.10.0.7
+        HII Version        = 2.10.0.7
+        NVDATA Version     = 2.10.0.7
+        Driver Name        = ps3stor
+        Driver Version     = 2.10.0.7
+    Bus:
+    ---
+        PCI Address      = 0000:38:00.0
+        Vendor ID        = 0x1ff2
+        Device ID        = 0x30a2
+        SubVendor ID     = 0x1ff2
+        SubDevice ID     = 0x0b21
+        Host Interface   = PCI_E
+        Device Interface = SAS_12G
+        Bus Number       = 56
+        Device Number    = 0
+        Function Number  = 0
+        Domain ID        = 0
+    Pending Images in Flash:
+    -----------------------
+        Image Name = None
+    Status:
+    ------
+        Controller Status                = Optimal
+        OCM Correctable Errors           = 0
+        DDR Correctable Errors           = 0
+        CPU Cache Correctable Errors     = 0
+        OCM Uncorrectable Errors         = 0
+        DDR Uncorrectable Errors         = 0
+        CPU Cache Uncorrectable Errors   = 0
+        OCM ECC Bucket Count             = 0
+        DDR ECC Bucket Count             = 0
+        CPU Cache ECC Bucket Count       = 0
+        Any Offline VD Cache Preserved   = No
+        BBU Status                       = N/A
+        PD Firmware Download in Progress = No
+        Support PD Firmware Download     = Yes
+        Onboard Flash Status             = Normal
+    Supported Adapter Operations:
+    ----------------------------
+        Rebuild Rate                                    = Yes
+        CC Rate                                         = Yes
+        BGI Rate                                        = Yes
+        Migration Rate                                  = Yes
+        PR Rate                                         = Yes
+        Alarm Control                                   = Yes
+        BBU                                             = Yes
+        Spanning                                        = No
+        Dedicated Hot Spare                             = No
+        Revertible Hot Spares                           = No
+        Foreign Config Import                           = Yes
+        Allow Mixed Redundancy on Array                 = No
+        Global Hot Spares                               = No
+        Support SCSI Passthrough                        = Yes
+        Support SMP Passthrough                         = No
+        Support STP Passthrough                         = Yes
+        Support more than 8 PHYs                        = No
+        FW and Event Time in GMT                        = Yes
+        Support Enclosure Enumeration                   = No
+        Support Allowed Operations                      = Yes
+        Abort CC on Error                               = Yes
+        Support Multipath                               = No
+        Support Odd & Even Drive Count in RAID1E        = Yes
+        Support Encryption                              = Yes
+        Support the OCE without Adding Drives           = Yes
+        Support PI                                      = No
+        Support VDPI Type1                              = No
+        Support VDPI Type2                              = No
+        Support VDPI Type3                              = No
+        Support VD BBM Info                             = Yes
+        Support Suspend Resume BG Ops                   = Yes
+        Support Emergency Spares                        = No
+        Support Set Link Speed                          = Yes
+        Clear Controller Event                          = Yes
+        Save Controller Event                           = Yes
+        SCSI Unmap                                      = Yes
+        Support JBOD                                    = Yes
+        Support SSD Patrol Read                         = Yes
+        Support Reset Now                               = Yes
+        Dedicated Hot Spares Limited                    = No
+        Point in Time Progress                          = Yes
+        Extended VD                                     = Yes
+        Support Config Auto Balance                     = No
+        Support Uneven Span                             = No
+        Support Maintenance Mode                        = No
+        Support Ext Enclosure                           = No
+        Support Force Flash                             = Yes
+        Support Large IO Support                        = No
+        Support Drive Activity LED Setting              = No
+        Support Flush Write Verify                      = No
+        Support CPLD Update                             = Yes
+        Support Discard Cache During VD Delete          = Yes
+        Support Large QD Support                        = Yes
+        Support Ctrl Info Extended                      = Yes
+        Support Snapshot                                = Yes
+        Support Dual FW Image                           = Yes
+        Support PSOC Update                             = No
+        Support Secure Boot                             = Yes
+        Support PHY Current Speed                       = Yes
+        Support Lane Current Speed                      = Yes
+        Support NVMe Width                              = Yes
+        Support Lane Device Type                        = Yes
+        Support NVMe Repair                             = Yes
+        Support Smart Poll Interval for Direct Attached = Yes
+    Supported PD Operations:
+    -----------------------
+        Force Online               = Yes
+        Force Offline              = Yes
+        Force Rebuild              = Yes
+        Support Force Failed       = No
+        Support Force UGood        = Yes
+        Support Missing Replace    = Yes
+        Support Clear              = Yes
+        Support Locate             = Yes
+        Support Power State        = Yes
+        Set Power State for Cfg    = Yes
+        Support T10 Power State    = No
+        Support Temperature        = Yes
+        Support Max Rate SATA      = Yes
+        Support Parallel FW Update = Yes
+        Support SSD Wear Gauge     = No
+    Supported VD Operations:
+    -----------------------
+        Read Policy                               = Yes
+        Write Policy                              = Yes
+        Access Policy                             = Yes
+        Disk Cache Policy                         = Yes
+        Migration                                 = Yes
+        Support Locate                            = Yes
+        Support CC                                = Yes
+        Allow Ctrl Encryption                     = Yes
+        Enable VD BBM                             = Yes
+        Power Savings                             = No
+        Support Break Mirror                      = No
+        Support VD Discard Cache During VD Delete = Yes
+        Support VD Hide                           = Yes
+        Support VD SCSI Unmap                     = Y
+
+===== 主机 srv-005 · LinkdataRAIDAdapter =====
+CLI Version      = 2.10.0.7 Sep 23 2026 13:41:55
+Operating System = Linux 5.14.0-162.6.1.el9_1.x86_64
+System Time      = 2026-10-14 16:09:15
+Controller 0:
+------------
+    Status      = Success
+    Description = None
+    Basics:
+    ------
+        Controller                   = 0
+        Brand                        = Linkdata
+        Product Name                 = 3260-18i 8G
+        Chip Name                    = ROC 3250
+        Serial Number                = P020102100000013
+        Current Controller Date/Time = 2026-10-14 08:09:13
+        Current System Date/Time     = 2026-10-14 16:09:15
+        SAS Address                  = 5249d2a30001b232
+        Mfg Date                     = 00/00/00
+        Rework Date                  = 00/00/00
+        Revision No.                 = 1.0
+        Operation Mode               = RAID
+        Power Mode                   = HP
+    Version:
+    -------
+        Firmware Version   = 2.10.0.7
+        CPLD Version       = V17
+        SBR Version        = SBR_1.1.4.0_0.0.0_Re
+        SPL Version        = PreOS_1.3.3.0_0.1.4_Re
+        Boot Block Version = 1.3.3.0
+        BIOS Version       = 2.10.0.7
+        HII Version        = 2.10.0.7
+        NVDATA Version     = 2.10.0.7
+        Driver Name        = ps3stor
+        Driver Version     = 2.10.0.7
+    Bus:
+    ---
+        PCI Address      = 0000:38:00.0
+        Vendor ID        = 0x1ff2
+        Device ID        = 0x30a2
+        SubVendor ID     = 0x1ff2
+        SubDevice ID     = 0x0b21
+        Host Interface   = PCI_E
+        Device Interface = SAS_12G
+        Bus Number       = 56
+        Device Number    = 0
+        Function Number  = 0
+        Domain ID        = 0
+    Pending Images in Flash:
+    -----------------------
+        Image Name = None
+    Status:
+    ------
+        Controller Status                = Optimal
+        OCM Correctable Errors           = 0
+        DDR Correctable Errors           = 0
+        CPU Cache Correctable Errors     = 0
+        OCM Uncorrectable Errors         = 0
+        DDR Uncorrectable Errors         = 0
+        CPU Cache Uncorrectable Errors   = 0
+        OCM ECC Bucket Count             = 0
+        DDR ECC Bucket Count             = 0
+        CPU Cache ECC Bucket Count       = 0
+        Any Offline VD Cache Preserved   = No
+        BBU Status                       = N/A
+        PD Firmware Download in Progress = No
+        Support PD Firmware Download     = Yes
+        Onboard Flash Status             = Normal
+    Supported Adapter Operations:
+    ----------------------------
+        Rebuild Rate                                    = Yes
+        CC Rate                                         = Yes
+        BGI Rate                                        = Yes
+        Migration Rate                                  = Yes
+        PR Rate                                         = Yes
+        Alarm Control                                   = Yes
+        BBU                                             = Yes
+        Spanning                                        = No
+        Dedicated Hot Spare                             = No
+        Revertible Hot Spares                           = No
+        Foreign Config Import                           = Yes
+        Allow Mixed Redundancy on Array                 = No
+        Global Hot Spares                               = No
+        Support SCSI Passthrough                        = Yes
+        Support SMP Passthrough                         = No
+        Support STP Passthrough                         = Yes
+        Support more than 8 PHYs                        = No
+        FW and Event Time in GMT                        = Yes
+        Support Enclosure Enumeration                   = No
+        Support Allowed Operations                      = Yes
+        Abort CC on Error                               = Yes
+        Support Multipath                               = No
+        Support Odd & Even Drive Count in RAID1E        = Yes
+        Support Encryption                              = Yes
+        Support the OCE without Adding Drives           = Yes
+        Support PI                                      = No
+        Support VDPI Type1                              = No
+        Support VDPI Type2                              = No
+        Support VDPI Type3                              = No
+        Support VD BBM Info                             = Yes
+        Support Suspend Resume BG Ops                   = Yes
+        Support Emergency Spares                        = No
+        Support Set Link Speed                          = Yes
+        Clear Controller Event                          = Yes
+        Save Controller Event                           = Yes
+        SCSI Unmap                                      = Yes
+        Support JBOD                                    = Yes
+        Support SSD Patrol Read                         = Yes
+        Support Reset Now                               = Yes
+        Dedicated Hot Spares Limited                    = No
+        Point in Time Progress                          = Yes
+        Extended VD                                     = Yes
+        Support Config Auto Balance                     = No
+        Support Uneven Span                             = No
+        Support Maintenance Mode                        = No
+        Support Ext Enclosure                           = No
+        Support Force Flash                             = Yes
+        Support Large IO Support                        = No
+        Support Drive Activity LED Setting              = No
+        Support Flush Write Verify                      = No
+        Support CPLD Update                             = Yes
+        Support Discard Cache During VD Delete          = Yes
+        Support Large QD Support                        = Yes
+        Support Ctrl Info Extended                      = Yes
+        Support Snapshot                                = Yes
+        Support Dual FW Image                           = Yes
+        Support PSOC Update                             = No
+        Support Secure Boot                             = Yes
+        Support PHY Current Speed                       = Yes
+        Support Lane Current Speed                      = Yes
+        Support NVMe Width                              = Yes
+        Support Lane Device Type                        = Yes
+        Support NVMe Repair                             = Yes
+        Support Smart Poll Interval for Direct Attached = Yes
+    Supported PD Operations:
+    -----------------------
+        Force Online               = Yes
+        Force Offline              = Yes
+        Force Rebuild              = Yes
+        Support Force Failed       = No
+        Support Force UGood        = Yes
+        Support Missing Replace    = Yes
+        Support Clear              = Yes
+        Support Locate             = Yes
+        Support Power State        = Yes
+        Set Power State for Cfg    = Yes
+        Support T10 Power State    = No
+        Support Temperature        = Yes
+        Support Max Rate SATA      = Yes
+        Support Parallel FW Update = Yes
+        Support SSD Wear Gauge     = No
+    Supported VD Operations:
+    -----------------------
+        Read Policy                               = Yes
+        Write Policy                              = Yes
+        Access Policy                             = Yes
+        Disk Cache Policy                         = Yes
+        Migration                                 = Yes
+        Support Locate                            = Yes
+        Support CC                                = Yes
+        Allow Ctrl Encryption                     = Yes
+        Enable VD BBM                             = Yes
+        Power Savings                             = No
+        Support Break Mirror                      = No
+        Support VD Discard Cache During VD Delete = Yes
+        Support VD Hide                           = Yes
+        Support VD SCSI Unmap                     = Y

@@ -1,0 +1,134 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "FirmwareManager"
+version = "1.0.0"
+description = "服务器硬件固件升级管理平台（V1.0 范围：Broadcom RAID/HBA，Agentless SSH/SFTP）"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "FirmwareManager Team" }]
+
+# 这里是**运行时必需**依赖：pip install 之后工具必须能开箱即用，
+# 不允许出现"点某个按钮才提示缺某个包"。
+# 早期把 PySide6 / openpyxl 放在 optional-dependencies 里，结果是用户装完
+# 一点“下载清单模板”就弹“需要 openpyxl”——交付物不完整，等于没交付。
+# 只有开发者才用的东西（pytest / ruff / pyinstaller）才属于 optional。
+dependencies = [
+    "pydantic>=2.6,<3.0",          # 全部数据模型 / Manifest Schema fail-fast 校验（§10.2）
+    "click>=8.1",                  # CLI（§21）
+    "PyYAML>=6.0",                 # Inventory / plan.yaml / settings.yaml（§7、§11.2）
+    "paramiko>=3.4",               # SSH / SFTP Agentless 通道（§5）
+    "SQLAlchemy>=2.0,<3.0",        # ORM + SQLite WAL（§23）
+    "PySide6>=6.6",                # GUI 主入口（§22，新手唯一使用方式），必须随包交付
+    "openpyxl>=3.1",               # 主机清单 Excel 导入 / 导出模板（新手通道）
+    "pyghmi>=1.6.19",              # 主控带外断电冷启动的默认传输（纯 Python，主控无需 ipmitool）
+]
+
+[project.optional-dependencies]
+# 保留这两个 extra 名以兼容旧的安装命令（pip install '.[gui]' 仍然有效），
+# 其内容已在上面的 dependencies 里，重复声明不会重复安装。
+gui = []
+excel = []
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "tomli>=2.0; python_version<'3.11'",  # check_coverage_gate.py 在 3.10 上的 TOML 解析器（3.11+ 内置 tomllib）
+    "hypothesis>=6.100",           # version_compare 属性测试（§28）
+    "ruff>=0.4",
+    "mypy>=1.10",
+]
+build = [
+    "pyinstaller>=6.5",            # 输出 dist/FirmwareManager_v<版本>/（字节码，可被反编译还原）
+    "nuitka>=4.0",                 # 输出 dist_nuitka/…：编译成机器码，不暴露源码（需 MSVC / MinGW）
+]
+
+[project.scripts]
+fwmanager = "firmware_manager.cli.main:main"
+fwmanager-gui = "gui.main:launch"
+
+[tool.setuptools.packages.find]
+include = ["firmware_manager*", "gui*"]
+
+[tool.setuptools.package-data]
+firmware_manager = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+norecursedirs = [".*", "_*", "build", "dist", "dist_nuitka", "packaging", "20260925*"]
+
+markers = [
+    "failure_scenario: §28 故障场景用例（必须绑定 §19.3 错误码）",
+    "fsm: §14 状态机全转移 / 非法转移拒绝用例",
+    "property: hypothesis 属性测试",
+]
+
+[tool.coverage.report]
+# 目标 80；但 2026-10-28 第一次真正跑起来时实测只有 **75.68%**（24017 语句 / 缺 5840）。
+# 这个数字此前一直不可见：.venv 没装 pytest-cov 时，pytest --cov=... 直接报
+# unrecognized arguments，fail_under 根本不参与判定 —— 门禁是“看起来有”的状态。
+#
+# **阈值保持 80，不要调低** —— tests/test_coverage_gate.py::test_fail_under_is_still_enforced
+# 会硬失败，这是刻意的（该文件 docstring 原话：不改 fail_under 让它「看起来能过」）。
+# 红的门禁是诚实的，被调低的门禁是假的。
+#
+# 处理方式：CI 以「趋势」方式跑覆盖率（--cov-fail-under 覆盖，见 .github/workflows/ci.yml），
+# 不拿它拦门；覆盖率达到 80% 后删掉那个覆盖，让这里的 80 自动接管。
+# 主要缺口在 GUI：gui/wizard.py 35%、gui/workers.py 55%、gui/refresh.py 78%。
+# 抬到 80 之前先补这些。
+fail_under = 80
+show_missing = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+# `_scratch/` 是开发期调试残留的隔离区（`_t_*.py` / `_hits*.txt` 等，
+# 见 CLAUDE.md「已知注意事项」）。它们不是产品代码，不该计入 lint 门禁 ——
+# 隔离而不是删除：这些脚本是排查现场事故的证据（2026-09-24 JOB-20260924T090739 等）。
+# 注：2026-09-30 起仓库**有** git（外层 `upgrade_tool0917` 为权威仓库，远端 FW_Upgrade），
+# `_scratch/` 已由 .gitignore 忽略 —— 原来的"仓库没有 git，删掉不可恢复"不再成立。
+# `.venv/` 必须显式排除：本仓库把虚拟环境放在项目目录内，而 ruff 的默认排除集
+# 不含 `.venv`，直接 `ruff check .` 会把第三方包也一起统计进违规数。
+# `dist_nuitka/` 是 Nuitka 的产物目录（含它生成的 .pyi 存根），不是产品代码。
+exclude = ["_scratch", ".venv", "dist_nuitka"]
+
+[tool.ruff.lint]
+# 已启用：E/F/W（pycodestyle + pyflakes）、I（isort）、UP（pyupgrade）、B（bugbear）、
+# C4（推导式）、SIM（simplify）、RET（return）、RUF100（无效 noqa 指令）。
+#
+# **未启用**（在此如实登记，避免"看起来有护栏、其实没有"）：
+#   SLF001 私有成员访问、BLE001 盲捕获 except、ARG 未使用参数、ANN 类型注解、
+#   N 命名规范、S bandit 安全、PERF 性能 …
+# 抑制一个未启用规则的 `# noqa` 是空操作 —— 2026-10-28 已把这类空注释一次性清掉
+# （全仓 noqa 从 648 处降到 181 处）。要启用某个家族时按目录分批开、逐条读代码，
+# 不要用 ignore_errors 式整体豁免。
+#
+# RUF100 的**正确跑法**是 `ruff check . --extend-select RUF100`。
+#   不要写成 `--select RUF100`：`--select` 会**替换**整份规则集，其它规则全不运行，
+#   于是每一处 `# noqa` 都被判成 unused（2026-10-28 实测误报 590 条）。照那个结果删
+#   注释，会把 122 条**真正在用**的抑制一起删掉、门禁立刻变红 129 条。
+#   `--extend-select` 是叠加语义，实测同一份代码 0 条 unused。两者结论相反，别混用。
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RET", "RUF100"]
+# B008：click.option 在默认参数中是惯用写法。
+# E501（行长 >100）：本仓库的注释与文档大量使用中文，且 `ruff format` **不会**折断
+#   注释与字符串 —— 于是"格式化通过"与"E501 通过"无法同时成立。
+#   2026-09-30 实测：`ruff check .` 报 **469 条 E501**（gui/main.py 45、core/preflight/checks.py 29、
+#   tools/new_vendor.py 22、adapters/broadcom/raid.py 22、adapters/linkdata/raid.py 22 …），
+#   而 CLAUDE.md 里记录的人工门禁一直是 `--ignore E501`：两套口径并存 = 文档里的命令跑不过。
+#   这里把口径统一到 ignore E501，行长由 ruff format 负责排版，人工复核时按 100 列取值。
+ignore = ["B008", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# new_vendor.py 是**代码生成器**：它把新 Adapter 的骨架写成多行字符串模板。
+# 模板里那几处"带缩进的空行"（W293）是**产物内容**（生成的代码体内的空行），
+# 不是本文件的排版问题 —— 删掉会改变生成物。故按文件豁免这一条，而不是改模板。
+"tools/new_vendor.py" = ["W293"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unreachable = true
+disallow_subclassing_any = true
