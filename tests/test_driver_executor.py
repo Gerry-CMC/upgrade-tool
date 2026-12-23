@@ -1,0 +1,288 @@
+"""``drivers/executor.py``：主机级驱动任务的执行（SSH/SFTP/命令全部打桩）。"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from firmware_manager.config import Settings
+from firmware_manager.constants import ErrorCode
+from firmware_manager.core.models.adapter_result import AdapterResult
+from firmware_manager.core.models.host import Host
+from firmware_manager.drivers import commands
+from firmware_manager.drivers import executor as executor_module
+from firmware_manager.drivers.executor import (
+    RESULT_FAILED,
+    RESULT_INSTALLED,
+    RESULT_SKIPPED,
+    RESULT_UP_TO_DATE,
+    run_driver_job,
+)
+from firmware_manager.drivers.models import DriverCode
+from firmware_manager.drivers.planner import (
+    ACTION_INSTALL,
+    ACTION_SKIP,
+    ACTION_UP_TO_DATE,
+    DriverPlanEntry,
+)
+from firmware_manager.hashing import sha256_bytes
+from firmware_manager.paths import Layout
+from firmware_manager.transport.executor import CommandResult
+
+
+def _host(host_id: str = "srv-001") -> Host:
+    return Host(
+        id=host_id, hostname=host_id, address="10.0.0.11", port=22, username="root", enabled=True
+    )
+
+
+def _entry(
+    host_id: str = "srv-001",
+    *,
+    action: str = ACTION_INSTALL,
+    code: DriverCode | None = None,
+    pkg: Path | None = None,
+    sha: str | None = None,
+) -> DriverPlanEntry:
+    package = pkg or Path(__file__)  # 只要是个存在的文件；上传走假 SFTP
+    return DriverPlanEntry(
+        host_id=host_id,
+        vendor="linkdata",
+        action=action,
+        code=code,
+        reason="测试",
+        os_key="el8-x86_64",
+        installed_version="2.0.0.90",
+        target_version="2.0.0.105",
+        package_path=package if action == ACTION_INSTALL else None,
+        driver_id="linkdata-ps3stor",
+        module="ps3stor",
+        package_format="rpm",
+        package_sha256=sha or sha256_bytes(b"x"),
+    )
+
+
+def _fail() -> AdapterResult:
+    return AdapterResult.blocked(ErrorCode.SSH_CONNECT_FAILED, "连接失败")
+
+
+def _auth_fail() -> AdapterResult:
+    return AdapterResult.blocked(ErrorCode.AUTH_FAILED, "认证失败")
+
+
+_CONCURRENCY: dict[str, object] = {
+    "lock": threading.Lock(),
+    "active": 0,
+    "peak": 0,
+    "connect_mode": "ok",
+}
+
+
+class _FakeSSH:
+    """记录建连/关闭；``connect`` 结果由 ``_CONCURRENCY["connect_mode"]`` 控制。"""
+
+    def __init__(self, host: Host, settings: Settings) -> None:
+        self.host = host
+        self.closed = False
+
+    def connect(self) -> AdapterResult:
+        with _CONCURRENCY["lock"]:
+            _CONCURRENCY["active"] += 1
+            _CONCURRENCY["peak"] = max(_CONCURRENCY["peak"], _CONCURRENCY["active"])
+        time.sleep(0.05)
+        mode = _CONCURRENCY["connect_mode"]
+        if mode == "auth":
+            return _auth_fail()
+        if mode == "fail":
+            return _fail()
+        return AdapterResult.ok(message="ok")
+
+    def privilege_prefix(self) -> str:
+        return "sudo -n "
+
+    def close(self) -> None:
+        self.closed = True
+        with _CONCURRENCY["lock"]:
+            _CONCURRENCY["active"] -= 1
+
+
+class _FakeSFTP:
+    jobs: list[tuple[str, str, str]] = []
+    fail_sha: bool = False
+
+    def __init__(self, ssh: _FakeSSH, settings: Settings) -> None:
+        self.roots: list[str] = []
+
+    def set_whitelist_root(self, root: str) -> None:
+        self.roots.append(root)
+
+    def ensure_remote_dir(self, remote_dir: str) -> AdapterResult:
+        return AdapterResult.ok(message="ok")
+
+    def upload(self, local: Path, remote_path: str, *, expected_sha256: str, **kw: object):
+        _FakeSFTP.jobs.append((str(local), remote_path, expected_sha256))
+        if _FakeSFTP.fail_sha:
+            return AdapterResult.blocked(ErrorCode.FW_SHA256_MISMATCH, "上传校验失败")
+        return AdapterResult.ok(message="ok")
+
+
+class _FakeRemoteExecutor:
+    """按命令前缀给结果；记录全部命令。"""
+
+    calls: list[str] = []
+    responses: dict[str, tuple[int, str]] = {}
+
+    def __init__(self, ssh: _FakeSSH, settings: Settings) -> None:
+        pass
+
+    def run(self, command: str, *, timeout: int | None = None, record: bool = True):
+        _FakeRemoteExecutor.calls.append(command)
+        for prefix, (rc, out) in _FakeRemoteExecutor.responses.items():
+            if prefix in command:
+                return CommandResult(command=command, return_code=rc, stdout=out)
+        return CommandResult(command=command, return_code=0, stdout="")
+
+
+@pytest.fixture
+def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    _FakeSFTP.jobs = []
+    _FakeSFTP.fail_sha = False
+    _FakeRemoteExecutor.calls = []
+    _FakeRemoteExecutor.responses = {}
+    _CONCURRENCY.update({"active": 0, "peak": 0, "connect_mode": "ok"})
+    monkeypatch.setattr(executor_module, "SSHManager", _FakeSSH)
+    monkeypatch.setattr(executor_module, "SFTPManager", _FakeSFTP)
+    monkeypatch.setattr(executor_module, "RemoteExecutor", _FakeRemoteExecutor)
+    settings = Settings()
+    layout = Layout(tmp_path / "workspace")
+    return settings, layout
+
+
+def _run(entries, hosts, settings, layout, job_id="DRV-20261223T040000-T-001"):
+    return run_driver_job(job_id=job_id, entries=entries, hosts=hosts, settings=settings, layout=layout)
+
+
+def test_up_to_date_host_is_not_commanded_anything(wired) -> None:
+    settings, layout = wired
+    entry = _entry(action=ACTION_UP_TO_DATE)
+    result = _run([entry], {"srv-001": _host()}, settings, layout)
+    task = result.tasks[0]
+    assert task.result == RESULT_UP_TO_DATE
+    assert _FakeSFTP.jobs == [] and _FakeRemoteExecutor.calls == []
+
+
+def test_blocked_entry_is_skipped_without_connect(wired) -> None:
+    settings, layout = wired
+    entry = _entry(action=ACTION_SKIP, code=DriverCode.SYSTEM_ON_CARD)
+    result = _run([entry], {"srv-001": _host()}, settings, layout)
+    task = result.tasks[0]
+    assert task.result == RESULT_SKIPPED
+    assert task.code is DriverCode.SYSTEM_ON_CARD
+    assert _FakeSFTP.jobs == [] and _FakeRemoteExecutor.calls == []
+
+
+def test_install_success_uploads_then_runs_rpm_then_verifies(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {
+        "modinfo": (0, "2.0.0.105\n"),
+        "lsmod": (1, ""),
+    }
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    task = result.tasks[0]
+    assert task.result == RESULT_INSTALLED
+    assert task.reboot_required is True
+    assert task.loaded is False
+    assert len(_FakeSFTP.jobs) == 1
+    local, remote, sha = _FakeSFTP.jobs[0]
+    assert remote.startswith("/tmp/fwmanager/DRV-20261223T040000-T-001/srv-001/")
+    assert sha == sha256_bytes(b"x")
+    install_calls = [c for c in _FakeRemoteExecutor.calls if " -Uvh " in c]
+    assert len(install_calls) == 1
+    assert "rpm -Uvh --force --nodeps" in install_calls[0]
+    assert install_calls[0].startswith("sudo -n ")
+
+
+def test_install_failure_keeps_real_reason(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"rpm -Uvh": (1, "error: package requires libfoo")}
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    task = result.tasks[0]
+    assert task.result == RESULT_FAILED
+    assert task.code is DriverCode.INSTALL_FAILED
+    assert "libfoo" in task.message
+
+
+def test_permission_problem_maps_to_perm_denied(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {
+        "rpm -Uvh": (1, "sudo: a password is required\n"),
+    }
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    assert result.tasks[0].code is DriverCode.PERM_DENIED
+
+
+def test_verify_mismatch_fails_the_task(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.90\n")}
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    task = result.tasks[0]
+    assert task.result == RESULT_FAILED
+    assert task.code is DriverCode.VERIFY_VERSION_MISMATCH
+    assert "2.0.0.90" in task.message
+
+
+def test_upload_failure_is_reported(wired) -> None:
+    settings, layout = wired
+    _FakeSFTP.fail_sha = True
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    assert result.tasks[0].code is DriverCode.PACKAGE_SHA256_MISMATCH
+
+
+def test_summary_files_are_written_and_conserved(wired, tmp_path: Path) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    entries = [_entry("srv-001"), _entry("srv-002", action=ACTION_UP_TO_DATE)]
+    hosts = {"srv-001": _host("srv-001"), "srv-002": _host("srv-002")}
+    result = _run(entries, hosts, settings, layout)
+    assert len(result.tasks) == len(entries)
+    job_dir = layout.job_dir("DRV-20261223T040000-T-001")
+    payload = json.loads((job_dir / "result.json").read_text(encoding="utf-8"))
+    assert len(payload["tasks"]) == len(entries)
+    csv_lines = (job_dir / "summary.csv").read_text(encoding="utf-8").strip().splitlines()
+    assert len(csv_lines) == len(entries) + 1  # 表头 + 每主机一行
+    assert (job_dir / "srv-001.log").is_file()
+
+
+def test_parallel_hosts_respect_max_hosts(wired) -> None:
+    settings, layout = wired
+    settings = settings.model_copy(
+        update={"execution": settings.execution.model_copy(update={"max_hosts": 2})}
+    )
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    entries = [_entry(f"srv-{i:03d}") for i in range(6)]
+    hosts = {e.host_id: _host(e.host_id) for e in entries}
+    result = _run(entries, hosts, settings, layout)
+    assert len(result.tasks) == 6
+    assert _CONCURRENCY["peak"] <= 2
+
+
+def test_connection_failure_is_reported(wired) -> None:
+    settings, layout = wired
+    _CONCURRENCY["connect_mode"] = "auth"
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    task = result.tasks[0]
+    assert task.result == RESULT_FAILED
+    assert task.code in (DriverCode.AUTH_FAILED, DriverCode.HOST_UNREACHABLE)
+
+
+def test_commands_module_is_used_for_install_string(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    _run([_entry()], {"srv-001": _host()}, settings, layout)
+    assert commands.INSTALL_RPM.split("{package}")[0] in _FakeRemoteExecutor.calls[-1] or any(
+        "--nodeps" in c for c in _FakeRemoteExecutor.calls
+    )

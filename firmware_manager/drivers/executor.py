@@ -1,0 +1,335 @@
+"""主机级驱动任务的执行：上传驱动包 → 包管理器安装 → 模块版本校验。
+
+边界（与固件执行链路刻意不共用）：
+
+* **不是** ``core/executor/runner.py`` 的 Task：没有 FSM、没有 FLASH_BOUNDARY、没有回滚，
+  也不写 SQLite（v1 只落 ``workspace/logs/<DRV-ID>/``）；
+* 每主机独立一条，池大小复用 ``settings.execution.max_hosts``（与固件并发同一个旋钮）；
+* 安装命令只走 :func:`~firmware_manager.drivers.commands.render_install`，
+  提权前缀只取 ``SSHManager.privilege_prefix()``（固定 ``sudo -n``）；
+* **不自动重启**（D9）：结果里带 ``reboot_required=True``，重启由操作员决定。
+
+每条远端命令都记进 ``<job_dir>/<host_id>.log``，行首带阶段名
+（探针 / 上传 / 安装 / 校验）—— 「只读命令被阶段名盖住」是既有工程踩过的坑
+（``TaskStage.PRE_FLASH`` 的由来），这里从一开始就把阶段写清。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import threading
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Final
+
+from ..config import Settings
+from ..constants import ErrorCode
+from ..core.models.host import Host
+from ..identity import assert_path_safe
+from ..paths import Layout
+from ..transport.executor import RemoteExecutor
+from ..transport.sftp import SFTPManager
+from ..transport.ssh import SSHManager
+from ..versioning import version_compare
+from . import commands
+from .models import DRIVER_CODE_LABELS, DriverCode
+from .planner import ACTION_INSTALL, DriverPlanEntry
+from .report import write_summary
+
+RESULT_INSTALLED: Final[str] = "INSTALLED"
+RESULT_UP_TO_DATE: Final[str] = "UP_TO_DATE"
+RESULT_SKIPPED: Final[str] = "SKIPPED"
+RESULT_FAILED: Final[str] = "FAILED"
+
+#: 判定"权限问题"的输出特征（``sudo -n`` 缺 NOPASSWD 时退出的原文）。
+_PERMISSION_MARKERS: Final[tuple[str, ...]] = (
+    "a password is required",
+    "Permission denied",
+    "must be root",
+    "sudo:",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DriverTaskResult:
+    """一台主机的驱动任务结果（计划条目的执行版）。"""
+
+    host_id: str
+    vendor: str
+    action: str
+    result: str
+    code: DriverCode | None
+    installed_version: str | None
+    target_version: str | None
+    loaded: bool
+    reboot_required: bool
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class DriverJobResult:
+    """一次 ``driver install`` 的全部结果（逐主机一条，顺序与计划一致）。"""
+
+    job_id: str
+    vendor: str
+    tasks: tuple[DriverTaskResult, ...]
+
+    @property
+    def installed(self) -> int:
+        return sum(1 for t in self.tasks if t.result == RESULT_INSTALLED)
+
+    @property
+    def failed(self) -> int:
+        return sum(1 for t in self.tasks if t.result == RESULT_FAILED)
+
+    @property
+    def skipped(self) -> int:
+        return sum(1 for t in self.tasks if t.result == RESULT_SKIPPED)
+
+
+class _Journal:
+    """单台主机的执行日志（线程安全：每条直接 append 到该主机自己的文件）。"""
+
+    def __init__(self, path: Path, host_id: str) -> None:
+        self._path = path
+        self._host_id = host_id
+        self._lock = threading.Lock()
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text("", encoding="utf-8", newline="")
+
+    def line(self, stage: str, text: str) -> None:
+        stamp = datetime.now().strftime("%H:%M:%S")
+        with self._lock, self._path.open("a", encoding="utf-8", newline="") as handle:
+            handle.write(f"[{stamp}] {self._host_id} {stage} {text}\n")
+
+
+def _tail(text: str, *, lines: int = 20) -> str:
+    rows = [row for row in (text or "").splitlines() if row.strip()]
+    return "\n".join(rows[-lines:]) or "（无输出）"
+
+
+def _looks_like_permission(text: str) -> bool:
+    return any(marker in text for marker in _PERMISSION_MARKERS)
+
+
+def _skip_result(entry: DriverPlanEntry) -> DriverTaskResult:
+    result = RESULT_SKIPPED if entry.code is not None else RESULT_UP_TO_DATE
+    return DriverTaskResult(
+        host_id=entry.host_id,
+        vendor=entry.vendor,
+        action=entry.action,
+        result=result,
+        code=entry.code,
+        installed_version=entry.installed_version,
+        target_version=entry.target_version,
+        loaded=False,
+        reboot_required=False,
+        message=entry.reason,
+    )
+
+
+def _fail(
+    entry: DriverPlanEntry, code: DriverCode, message: str, *, installed: str | None = None
+) -> DriverTaskResult:
+    return DriverTaskResult(
+        host_id=entry.host_id,
+        vendor=entry.vendor,
+        action=entry.action,
+        result=RESULT_FAILED,
+        code=code,
+        installed_version=installed if installed is not None else entry.installed_version,
+        target_version=entry.target_version,
+        loaded=False,
+        reboot_required=False,
+        message=message,
+    )
+
+
+def _install_one(
+    entry: DriverPlanEntry,
+    host: Host | None,
+    *,
+    settings: Settings,
+    layout: Layout,
+    job_id: str,
+    journal: _Journal,
+) -> DriverTaskResult:
+    """单台主机的安装流程（不抛异常：所有失败都转成 ``DriverTaskResult``）。"""
+    if host is None:
+        return _fail(entry, DriverCode.HOST_UNREACHABLE, f"主机清单里没有 {entry.host_id}")
+
+    ssh = SSHManager(host, settings)
+    try:
+        journal.line("连接", f"SSH 连接 {host.address}:{host.port}")
+        connected = ssh.connect()
+        if not connected.is_success:
+            code = (
+                DriverCode.AUTH_FAILED
+                if connected.error_code is ErrorCode.AUTH_FAILED
+                else DriverCode.HOST_UNREACHABLE
+            )
+            journal.line("连接", f"失败：{connected.message}")
+            return _fail(entry, code, connected.message or "SSH 连接失败")
+
+        package = entry.package_path
+        if package is None or entry.module is None or entry.package_format is None:
+            return _fail(entry, DriverCode.INSTALL_FAILED, "计划条目缺少驱动包/模块信息（不允许）")
+
+        remote_root = layout.remote_job_dir(job_id)
+        remote_dir = f"{remote_root}/{assert_path_safe(entry.host_id, 'host_id')}"
+        remote_pkg = f"{remote_dir}/{entry.package_path.name if package else ''}"
+
+        sftp = SFTPManager(ssh, settings)
+        sftp.set_whitelist_root(remote_root)
+        prepared = sftp.ensure_remote_dir(remote_dir)
+        if not prepared.is_success:
+            journal.line("上传", f"建目录失败：{prepared.message}")
+            return _fail(entry, DriverCode.UPLOAD_FAILED, f"远端目录创建失败：{prepared.message}")
+        sftp.set_whitelist_root(remote_dir)
+
+        journal.line("上传", f"{package.name} → {remote_pkg}")
+        uploaded = sftp.upload(
+            package, remote_pkg, expected_sha256=entry.package_sha256 or ""
+        )
+        if not uploaded.is_success:
+            code = (
+                DriverCode.PACKAGE_SHA256_MISMATCH
+                if uploaded.error_code is ErrorCode.FW_SHA256_MISMATCH
+                else DriverCode.UPLOAD_FAILED
+            )
+            journal.line("上传", f"失败：{uploaded.message}")
+            return _fail(entry, code, f"驱动包上传失败：{uploaded.message}")
+
+        executor = RemoteExecutor(ssh, settings)
+        install_cmd = commands.render_install(
+            entry.package_format, privilege=ssh.privilege_prefix(), package=remote_pkg
+        )
+        journal.line("安装", install_cmd)
+        installed = executor.run(install_cmd, timeout=settings.timeout.command_timeout)
+        combined = f"{installed.stdout}\n{installed.stderr}"
+        journal.line("安装", f"rc={installed.return_code}\n{_tail(combined)}")
+        if not installed.is_success:
+            code = (
+                DriverCode.PERM_DENIED
+                if _looks_like_permission(combined)
+                else DriverCode.INSTALL_FAILED
+            )
+            return _fail(entry, code, f"安装命令失败（rc={installed.return_code}）：{_tail(combined, lines=5)}")
+
+        journal.line("校验", f"读取模块 {entry.module} 版本")
+        version_result = executor.run(commands.render_module_version(entry.module))
+        actual = ""
+        for row in (version_result.stdout or "").splitlines():
+            if row.strip():
+                actual = row.strip()
+                break
+        journal.line("校验", f"实测版本 {actual or '（读不到）'}")
+        if version_compare(actual, entry.target_version or "").order != 0:
+            return _fail(
+                entry,
+                DriverCode.VERIFY_VERSION_MISMATCH,
+                f"安装后模块版本不符：实测 {actual or '（读不到）'}，目标 {entry.target_version}",
+                installed=actual or None,
+            )
+
+        loaded_result = executor.run(commands.render_module_loaded(entry.module))
+        loaded = loaded_result.is_success
+        journal.line(
+            "校验",
+            f"模块已加载={loaded}（未加载属预期：新驱动重启后生效）",
+        )
+        return DriverTaskResult(
+            host_id=entry.host_id,
+            vendor=entry.vendor,
+            action=entry.action,
+            result=RESULT_INSTALLED,
+            code=None,
+            installed_version=actual,
+            target_version=entry.target_version,
+            loaded=loaded,
+            reboot_required=True,
+            message=f"安装完成（{actual}），重启后加载新模块",
+        )
+    except Exception as exc:  # noqa: BLE001 - 单主机失败不得带走整轮
+        journal.line("异常", f"{type(exc).__name__}: {exc}")
+        return _fail(entry, DriverCode.INSTALL_FAILED, f"执行异常：{type(exc).__name__}: {exc}")
+    finally:
+        with contextlib.suppress(Exception):
+            ssh.close()
+
+
+def run_driver_job(
+    *,
+    job_id: str,
+    entries: Sequence[DriverPlanEntry],
+    hosts: Mapping[str, Host],
+    settings: Settings,
+    layout: Layout,
+) -> DriverJobResult:
+    """按计划条目并发执行；返回结果并落盘（``result.json`` / ``summary.csv`` / 每主机日志）。"""
+    job_dir = layout.job_dir(job_id)
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    results: dict[str, DriverTaskResult] = {}
+    pending: list[DriverPlanEntry] = []
+    for entry in entries:
+        if entry.action == ACTION_INSTALL:
+            pending.append(entry)
+        else:
+            results[entry.host_id] = _skip_result(entry)
+
+    workers = max(1, min(settings.execution.max_hosts, len(pending) or 1))
+    if pending:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {}
+            for entry in pending:
+                journal = _Journal(job_dir / f"{assert_path_safe(entry.host_id, 'host_id')}.log", entry.host_id)
+                futures[
+                    pool.submit(
+                        _install_one,
+                        entry,
+                        hosts.get(entry.host_id),
+                        settings=settings,
+                        layout=layout,
+                        job_id=job_id,
+                        journal=journal,
+                    )
+                ] = entry
+            for future in as_completed(futures):
+                entry = futures[future]
+                try:
+                    results[entry.host_id] = future.result()
+                except Exception as exc:  # noqa: BLE001 - 兜底：线程池异常也不得丢主机
+                    results[entry.host_id] = _fail(
+                        entry, DriverCode.INSTALL_FAILED, f"线程异常：{type(exc).__name__}: {exc}"
+                    )
+
+    ordered = tuple(results[entry.host_id] for entry in entries)
+    vendor = entries[0].vendor if entries else ""
+    job_result = DriverJobResult(job_id=job_id, vendor=vendor, tasks=ordered)
+    write_summary(job_result, layout)
+    return job_result
+
+
+def render_result_line(task: DriverTaskResult) -> str:
+    """一行式结果文案（CLI 表格 / GUI 日志共用一份，别各写一份）。"""
+    code_label = DRIVER_CODE_LABELS.get(task.code, task.code.value) if task.code else ""
+    head = f"{task.host_id}  {task.result}"
+    if code_label:
+        return f"{head}  [{task.code.value if task.code else ''} {code_label}]  {task.message}"
+    return f"{head}  {task.message}"
+
+
+__all__ = [
+    "DriverJobResult",
+    "DriverTaskResult",
+    "RESULT_FAILED",
+    "RESULT_INSTALLED",
+    "RESULT_SKIPPED",
+    "RESULT_UP_TO_DATE",
+    "render_result_line",
+    "run_driver_job",
+]
