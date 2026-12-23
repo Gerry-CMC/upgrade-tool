@@ -20,6 +20,7 @@ import click
 from ..constants import EXIT_INTERRUPTED
 from .cleanup import cleanup
 from .distribute import distribute
+from .driver import driver
 from .job import job
 from .plan import plan
 from .report import report
@@ -52,6 +53,7 @@ cli.add_command(upgrade)
 cli.add_command(report)
 cli.add_command(job)
 cli.add_command(cleanup)
+cli.add_command(driver)
 
 
 def main(argv: list[str] | None = None) -> int:

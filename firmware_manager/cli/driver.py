@@ -1,0 +1,308 @@
+"""``fwmanager driver`` —— 产品卡内核驱动的**安装/升级**（主机级，每主机 × 每厂商一条）。
+
+与固件命令刻意不共用任何执行件：
+
+* 不进固件 Job / FSM / SQLite 任务表；产物只落 ``<workspace>/logs/DRV-<时间>-<主控>-<seq>/``
+  （``summary.csv`` / ``result.json`` / 每主机一份 ``<host_id>.log``）；
+* 只做「安装/升级 + 安装后版本校验」，**不含卸载 / 降级 / 回滚**，**不自动重启**；
+* 卡下系统（操作系统所在盘挂在受管卡下）一律阻断，不做 ``.ko`` 拷贝 / initramfs 重建。
+
+两个子命令：
+
+* ``driver scan``：只读探针 + 按仓库给的结论（什么都不会装）；
+* ``driver install``：同样的探针与决策表，``--dry-run`` 只出计划，不加则真装。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from socket import gethostname
+
+import click
+
+from ..constants import EXIT_ERROR, EXIT_OK
+from ..drivers.models import DRIVER_CODE_LABELS
+from ..drivers.planner import DriverPlanEntry
+from ..drivers.repository import DriverRepository
+from ..drivers.service import (
+    modules_for,
+    new_driver_job_id,
+    plan_hosts,
+    probe_hosts,
+    vendor_pci_addresses,
+)
+from .common import (
+    format_option,
+    host_file_option,
+    hosts_option,
+    inventory_option,
+    load_selected_hosts,
+    pad_display,
+    reject_mutually_exclusive,
+    settings_option,
+)
+from .context import build_context, workspace_option
+
+_COLUMNS: tuple[str, ...] = (
+    "主机",
+    "厂商",
+    "OS 键",
+    "包管理器",
+    "已装版本",
+    "目标版本",
+    "动作",
+    "说明",
+)
+
+drivers_option = click.option(
+    "--drivers",
+    "drivers_root",
+    type=click.Path(exists=False, file_okay=False, path_type=Path),
+    default=Path("drivers"),
+    show_default=True,
+    help="驱动包仓库根目录（含 DRIVERS.sha256）",
+)
+
+
+def _repository(root: Path) -> DriverRepository:
+    """打开驱动仓库并体检；有问题直接报错退出（不带着坏仓库往下走）。"""
+    repo = DriverRepository(root)
+    problems = repo.verify()
+    if problems:
+        detail = "\n  ".join(problems)
+        msg = f"驱动仓库校验未通过：{root}\n  {detail}"
+        raise click.ClickException(msg)
+    return repo
+
+
+def _rows(
+    entries: tuple[DriverPlanEntry, ...], probes: dict[str, object]
+) -> list[tuple[str, ...]]:
+    rows: list[tuple[str, ...]] = []
+    for entry in entries:
+        probe = probes.get(entry.host_id)
+        pkg_manager = getattr(probe, "pkg_manager", "") or "-"
+        action = entry.action if entry.code is None else f"{entry.action}/{entry.code.value}"
+        rows.append(
+            (
+                entry.host_id,
+                entry.vendor,
+                entry.os_key or "-",
+                pkg_manager,
+                entry.installed_version or "-",
+                entry.target_version or "-",
+                action,
+                entry.reason,
+            )
+        )
+    return rows
+
+
+def _print_plan(
+    entries: tuple[DriverPlanEntry, ...], probes: dict[str, object], *, output_format: str
+) -> None:
+    if output_format.lower() == "json":
+        payload = [
+            {
+                "host_id": entry.host_id,
+                "vendor": entry.vendor,
+                "os_key": entry.os_key,
+                "installed_version": entry.installed_version,
+                "target_version": entry.target_version,
+                "action": entry.action,
+                "code": entry.code.value if entry.code else None,
+                "code_label": DRIVER_CODE_LABELS.get(entry.code) if entry.code else None,
+                "reason": entry.reason,
+            }
+            for entry in entries
+        ]
+        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
+    rows = _rows(entries, probes)
+    widths = [
+        max(len(_COLUMNS[i]), *(len(row[i]) for row in rows)) if rows else len(_COLUMNS[i])
+        for i in range(len(_COLUMNS))
+    ]
+    header = "  ".join(pad_display(name, widths[i]) for i, name in enumerate(_COLUMNS))
+    click.echo(header)
+    for row in rows:
+        click.echo("  ".join(pad_display(value, widths[i]) for i, value in enumerate(row)))
+
+
+def _print_summary(
+    entries: tuple[DriverPlanEntry, ...], *, output_format: str
+) -> None:
+    """一行汇总。``--format json`` 时走 stderr —— stdout 只能是 JSON。"""
+    plan = sum(1 for e in entries if e.action == "INSTALL")
+    blocked = sum(1 for e in entries if e.code is not None)
+    text = f"计划：{len(entries)} 台主机，待安装/升级 {plan} 台，阻断/跳过 {blocked} 台"
+    click.echo(text, err=output_format.lower() == "json")
+
+
+@click.group(
+    name="driver",
+    help="产品卡内核驱动（rpm/deb）：主机级安装与升级（不含卸载/降级/回滚，不自动重启）。",
+)
+def driver() -> None:
+    """驱动子命令组。"""
+
+
+@driver.command(
+    name="scan",
+    help="只读探测：每台主机的 OS 键、已装驱动版本、启动盘归属，并按仓库给出结论。",
+)
+@inventory_option
+@drivers_option
+@hosts_option
+@host_file_option
+@click.option("-v", "--vendor", "vendors", multiple=True, help="只看这些厂商（缺省=仓库里全部厂商）")
+@format_option
+@workspace_option
+@settings_option
+def driver_scan(
+    inventory: Path | None,
+    drivers_root: Path,
+    hosts: tuple[str, ...],
+    host_file: Path | None,
+    vendors: tuple[str, ...],
+    output_format: str,
+    workspace: Path | None,
+    settings_file: Path,
+) -> None:
+    """只读探测（不装、不传、不写硬件）。"""
+    if inventory is None:
+        raise click.UsageError("-i/--inventory 为必填")
+    reject_mutually_exclusive(hosts=hosts, host_file=host_file)
+
+    ctx = build_context(settings_file, workspace=workspace)
+    document = ctx.inventory(inventory)
+    selected = load_selected_hosts(host_file, hosts)
+    target_hosts = ctx.hosts_of(document, selected=selected)
+    repo = _repository(drivers_root)
+
+    vendor_keys = tuple(v.strip().lower() for v in vendors if v.strip()) or repo.vendors()
+    modules = modules_for(repo, vendor_keys)
+    probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
+
+    entries: list[DriverPlanEntry] = []
+    for vendor in vendor_keys:
+        pci_by_host = {
+            host.id: vendor_pci_addresses(ctx.repo.devices_of(host.id), vendor)
+            for host in target_hosts
+        }
+        entries.extend(
+            plan_hosts(
+                target_hosts,
+                vendor=vendor,
+                repository=repo,
+                probes=probes,
+                pci_by_host=pci_by_host,
+            )
+        )
+    _print_plan(tuple(entries), probes, output_format=output_format)
+    _print_summary(tuple(entries), output_format=output_format)
+
+
+@driver.command(
+    name="install",
+    help="安装/升级驱动：上传包 → 包管理器安装 → 模块版本校验（不自动重启）。",
+)
+@inventory_option
+@drivers_option
+@hosts_option
+@host_file_option
+@click.option("-v", "--vendor", "vendor", required=True, help="厂商键（小写，如 linkdata / broadcom）")
+@click.option(
+    "--version",
+    "target_version",
+    default=None,
+    help="点名驱动版本；缺省取仓库该 OS 下的最高版本",
+)
+@click.option("--dry-run", is_flag=True, help="只出计划（探针 + 决策），不上传、不安装")
+@click.option("--yes", is_flag=True, help="不询问确认")
+@format_option
+@workspace_option
+@settings_option
+def driver_install(
+    inventory: Path | None,
+    drivers_root: Path,
+    hosts: tuple[str, ...],
+    host_file: Path | None,
+    vendor: str,
+    target_version: str | None,
+    dry_run: bool,
+    yes: bool,
+    output_format: str,
+    workspace: Path | None,
+    settings_file: Path,
+) -> None:
+    """真装：上传 → 包管理器安装 → 版本校验；``--dry-run`` 只出计划。"""
+    if inventory is None:
+        raise click.UsageError("-i/--inventory 为必填")
+    reject_mutually_exclusive(hosts=hosts, host_file=host_file)
+
+    ctx = build_context(settings_file, workspace=workspace)
+    document = ctx.inventory(inventory)
+    selected = load_selected_hosts(host_file, hosts)
+    target_hosts = ctx.hosts_of(document, selected=selected)
+    repo = _repository(drivers_root)
+
+    vendor_key = vendor.strip().lower()
+    modules = modules_for(repo, [vendor_key])
+    probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
+    pci_by_host = {
+        host.id: vendor_pci_addresses(ctx.repo.devices_of(host.id), vendor_key)
+        for host in target_hosts
+    }
+    entries = plan_hosts(
+        target_hosts,
+        vendor=vendor_key,
+        repository=repo,
+        probes=probes,
+        pci_by_host=pci_by_host,
+        explicit_version=target_version,
+    )
+
+    _print_plan(entries, probes, output_format=output_format)
+    _print_summary(entries, output_format=output_format)
+
+    if dry_run:
+        click.echo("（--dry-run：未上传、未安装）", err=True)
+        return
+
+    installable = tuple(e for e in entries if e.action == "INSTALL")
+    if not installable:
+        click.echo("没有需要安装/升级的主机。", err=True)
+        return
+
+    if not yes:
+        names = ", ".join(e.host_id for e in installable)
+        click.confirm(
+            f"将在 {len(installable)} 台主机（{names}）安装/升级 {vendor_key} 驱动，继续？",
+            abort=True,
+        )
+
+    job_id = new_driver_job_id(layout=ctx.layout, controller_host=gethostname())
+    hosts_by_id = {host.id: host for host in target_hosts}
+    from ..drivers.executor import render_result_line, run_driver_job
+
+    job = run_driver_job(
+        job_id=job_id,
+        entries=entries,
+        hosts=hosts_by_id,
+        settings=ctx.settings,
+        layout=ctx.layout,
+    )
+    for task in job.tasks:
+        click.echo(render_result_line(task))
+    click.echo(f"产物目录：{ctx.layout.job_dir(job.job_id)}")
+
+    blocked = sum(1 for e in entries if e.code is not None)
+    if job.failed or blocked:
+        raise SystemExit(EXIT_ERROR)
+    raise SystemExit(EXIT_OK)
+
+
+__all__ = ["driver"]

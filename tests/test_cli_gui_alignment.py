@@ -982,6 +982,7 @@ def test_cli_keeps_its_own_capabilities() -> None:
     assert set(cli.commands) == {
         "cleanup",
         "distribute",
+        "driver",
         "job",
         "plan",
         "report",

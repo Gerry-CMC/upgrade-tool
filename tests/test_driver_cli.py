@@ -1,0 +1,187 @@
+"""``fwmanager driver`` CLI：命令注册、只读扫描、dry-run 不碰执行器、JSON 可解析。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from firmware_manager.cli import driver as driver_cli
+from firmware_manager.cli.main import cli
+from firmware_manager.config import Settings
+from firmware_manager.constants import DeviceType
+from firmware_manager.core.models.device import Device
+from firmware_manager.core.models.host import Host
+from firmware_manager.drivers.probe import HostProbe
+from firmware_manager.drivers.repository import write_driver_index
+from firmware_manager.hashing import sha256_bytes
+from firmware_manager.paths import Layout
+
+
+def _add_package(root: Path, *, vendor: str = "linkdata", version: str = "2.0.0.105") -> None:
+    folder = root / vendor / "el8-x86_64" / version
+    folder.mkdir(parents=True, exist_ok=True)
+    package_name = f"ps3stor-{version}-1.el8.x86_64.rpm"
+    payload = f"PKG-{vendor}-{version}".encode()
+    (folder / package_name).write_bytes(payload)
+    (folder / "driver.yaml").write_text(
+        "schema_version: 1\n"
+        f"id: {vendor}-ps3stor\n"
+        f"vendor: {vendor}\n"
+        "module: ps3stor\n"
+        f"version: {version}\n"
+        "os_key: el8-x86_64\n"
+        "arch: x86_64\n"
+        "package:\n"
+        "  format: rpm\n"
+        "  name: ps3stor\n"
+        f"  file: {package_name}\n"
+        f"  sha256: {sha256_bytes(payload)}\n",
+        encoding="utf-8",
+        newline="",
+    )
+
+
+def _host(host_id: str = "srv-001") -> Host:
+    return Host(
+        id=host_id,
+        hostname=host_id,
+        address="10.0.0.11",
+        port=22,
+        username="root",
+        enabled=True,
+    )
+
+
+def _probe(host_id: str = "srv-001", installed: str = "2.0.0.90") -> HostProbe:
+    return HostProbe(
+        host_id=host_id,
+        os_id="rhel",
+        os_version="8.8",
+        arch="x86_64",
+        kernel="4.18.0",
+        pkg_manager="rpm",
+        module_versions={"ps3stor": installed},
+        module_loaded={"ps3stor": True},
+        boot_bdfs=("0000:00:1f.2",),
+        boot_state_known=True,
+    )
+
+
+class _FakeRepo:
+    def __init__(self, devices: list[Device]) -> None:
+        self._devices = devices
+
+    def devices_of(self, host_id: str) -> list[Device]:
+        return [d for d in self._devices if d.host_id == host_id]
+
+
+class _FakeCtx:
+    def __init__(self, hosts: list[Host], devices: list[Device], layout: Layout) -> None:
+        self.settings = Settings()
+        self.layout = layout
+        self._hosts = hosts
+        self.repo = _FakeRepo(devices)
+
+    def inventory(self, path: Path) -> object:
+        return object()
+
+    def hosts_of(self, document: object, *, selected: list[str]) -> list[Host]:
+        return list(self._hosts)
+
+
+@pytest.fixture
+def ctx_and_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeCtx, Path]:
+    drivers_root = tmp_path / "drivers"
+    _add_package(drivers_root)
+    write_driver_index(drivers_root)
+
+    hosts = [_host("srv-001")]
+    devices = [
+        Device(
+            host_id="srv-001",
+            device_type=DeviceType.HBA,
+            vendor="Linkdata",
+            pci_address="0000:41:00.0",
+        )
+    ]
+    layout = Layout(root=tmp_path / "workspace")
+    ctx = _FakeCtx(hosts, devices, layout)
+
+    monkeypatch.setattr(driver_cli, "build_context", lambda *a, **kw: ctx)
+    monkeypatch.setattr(driver_cli, "probe_hosts", lambda *a, **kw: {"srv-001": _probe()})
+    return ctx, drivers_root
+
+
+def test_driver_group_is_registered_and_has_two_commands() -> None:
+    assert "driver" in cli.commands
+    group = cli.commands["driver"]
+    assert set(group.commands) == {"scan", "install"}
+    result = CliRunner().invoke(cli, ["driver", "--help"])
+    assert result.exit_code == 0
+    assert "scan" in result.output and "install" in result.output
+
+
+def test_scan_reports_plan_without_installing(ctx_and_repo: tuple[_FakeCtx, Path]) -> None:
+    _, drivers_root = ctx_and_repo
+    result = CliRunner().invoke(
+        cli,
+        ["driver", "scan", "-i", "inventory.yaml", "--drivers", str(drivers_root)],
+    )
+    assert result.exit_code == 0, result.output
+    assert "srv-001" in result.output
+    assert "INSTALL" in result.output
+    assert "计划：" in result.output
+
+
+def test_scan_json_output_is_parsable(ctx_and_repo: tuple[_FakeCtx, Path]) -> None:
+    _, drivers_root = ctx_and_repo
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload[0]["host_id"] == "srv-001"
+    assert payload[0]["action"] == "INSTALL"
+    assert payload[0]["target_version"] == "2.0.0.105"
+
+
+def test_install_dry_run_never_calls_executor(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, drivers_root = ctx_and_repo
+    from firmware_manager.drivers import executor as executor_module
+
+    def _boom(**kwargs: object) -> None:
+        msg = "dry-run 不应调用执行器"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(executor_module, "run_driver_job", _boom)
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "install",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "-v",
+            "linkdata",
+            "--dry-run",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "INSTALL" in result.output

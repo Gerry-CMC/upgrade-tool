@@ -22,6 +22,7 @@ from ..config import Settings
 from ..core.models.device import Device
 from ..core.models.host import Host
 from ..identity import short_controller_host
+from ..paths import Layout
 from ..transport.executor import RemoteExecutor
 from ..transport.ssh import SSHManager
 from .planner import DriverPlanEntry, plan_entry
@@ -62,6 +63,17 @@ def next_driver_job_seq(existing: Iterable[str], *, controller_host: str, create
     while seq in used:
         seq += 1
     return seq
+
+
+def new_driver_job_id(
+    *, layout: Layout, controller_host: str, created_at: datetime | None = None
+) -> str:
+    """按 ``<workspace>/logs/`` 现有 ``DRV-*`` 目录算下一个任务 ID（同秒不撞号）。"""
+    when = created_at or datetime.now(timezone.utc)
+    logs = layout.root / "logs"
+    existing = [path.name for path in logs.glob(f"{DRIVER_JOB_ID_PREFIX}-*")] if logs.is_dir() else []
+    seq = next_driver_job_seq(existing, controller_host=controller_host, created_at=when)
+    return build_driver_job_id(controller_host, created_at=when, seq=seq)
 
 
 def vendor_pci_addresses(devices: Sequence[Device], vendor: str) -> tuple[str, ...] | None:
@@ -155,6 +167,7 @@ __all__ = [
     "DRIVER_JOB_ID_PREFIX",
     "build_driver_job_id",
     "modules_for",
+    "new_driver_job_id",
     "next_driver_job_seq",
     "plan_hosts",
     "probe_hosts",
