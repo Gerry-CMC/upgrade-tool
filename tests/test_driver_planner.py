@@ -116,6 +116,19 @@ def test_unknown_boot_state_blocks(repo: DriverRepository) -> None:
     assert (entry.action, entry.code) == ("SKIP", DriverCode.BOOT_STATE_UNKNOWN)
 
 
+def test_unknown_card_pci_blocks(repo: DriverRepository) -> None:
+    """取不到该厂商卡的位置（DB 无设备发现记录）→ fail-closed 阻断，不当作「没有卡」。"""
+    entry = plan_entry(
+        _probe(),
+        host_id="srv-001",
+        vendor="linkdata",
+        repository=repo,
+        host_pci=None,
+    )
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.BOOT_STATE_UNKNOWN)
+    assert "scan" in entry.reason
+
+
 def test_system_on_card_is_blocked(repo: DriverRepository) -> None:
     entry = plan_entry(
         _probe(boot_bdfs=("0000:41:00.0",)),

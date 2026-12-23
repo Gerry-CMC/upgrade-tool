@@ -92,12 +92,14 @@ def plan_entry(
     vendor: str,
     repository: DriverRepository,
     explicit_version: str | None = None,
-    host_pci: tuple[str, ...] = (),
+    host_pci: tuple[str, ...] | None = None,
 ) -> DriverPlanEntry:
     """一台主机 × 一个厂商 → 一条 :class:`DriverPlanEntry`。
 
     ``host_pci`` 是该厂商卡在这台主机上的 PCI 地址集合（``dddd:bb:dd.f`` 小写）；
     与 ``probe.boot_bdfs`` 有交集即判「卡下系统」。
+    ``None`` 表示**取不到**该厂商卡的位置（数据库里没有该主机的设备发现记录），
+    按 fail-closed 口径阻断 —— 不能因为查不到卡就把启动盘归属检查当成通过。
     """
     vendor_key = (vendor or "").strip().lower()
     if probe is None:
@@ -149,6 +151,18 @@ def plan_entry(
             vendor_key,
             DriverCode.BOOT_STATE_UNKNOWN,
             "读不到启动盘所属控制器（lsblk 失败或输出为空），无法排除卡下系统",
+            os_key=os_key,
+            installed=installed,
+            target=manifest.version,
+        )
+
+    if host_pci is None:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.BOOT_STATE_UNKNOWN,
+            f"数据库里没有该主机 {vendor_key} 卡的 PCI 地址（请先执行 fwmanager scan 发现设备），"
+            "无法排除卡下系统",
             os_key=os_key,
             installed=installed,
             target=manifest.version,
