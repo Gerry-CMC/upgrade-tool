@@ -1,0 +1,183 @@
+"""``drivers/planner.py``：探针 + 仓库 → 每条主机驱动任务的决策（纯函数，不连 SSH）。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from firmware_manager.drivers.models import DriverCode
+from firmware_manager.drivers.planner import DriverPlanEntry, plan_entry
+from firmware_manager.drivers.probe import HostProbe
+from firmware_manager.drivers.repository import (
+    DriverRepository,
+    write_driver_index,
+)
+from firmware_manager.hashing import sha256_bytes
+
+
+def _add_package(
+    root: Path,
+    *,
+    vendor: str = "linkdata",
+    os_key: str = "el8-x86_64",
+    version: str = "2.0.0.105",
+    fmt: str = "rpm",
+    module: str = "ps3stor",
+    arch: str = "x86_64",
+) -> None:
+    folder = root / vendor / os_key / version
+    folder.mkdir(parents=True, exist_ok=True)
+    package_name = f"{module}-{version}-1.{os_key.split('-')[0]}.{arch}.{fmt}"
+    payload = f"PKG-{vendor}-{version}".encode()
+    (folder / package_name).write_bytes(payload)
+    (folder / "driver.yaml").write_text(
+        "schema_version: 1\n"
+        f"id: {vendor}-{module}\n"
+        f"vendor: {vendor}\n"
+        f"module: {module}\n"
+        f"version: {version}\n"
+        f"os_key: {os_key}\n"
+        f"arch: {arch}\n"
+        "package:\n"
+        f"  format: {fmt}\n"
+        f"  name: {module}\n"
+        f"  file: {package_name}\n"
+        f"  sha256: {sha256_bytes(payload)}\n",
+        encoding="utf-8",
+        newline="",
+    )
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> DriverRepository:
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    return DriverRepository(root)
+
+
+def _probe(**overrides: object) -> HostProbe:
+    base: dict[str, object] = {
+        "host_id": "srv-001",
+        "os_id": "rhel",
+        "os_version": "8.8",
+        "arch": "x86_64",
+        "kernel": "4.18.0-477.el8.x86_64",
+        "pkg_manager": "rpm",
+        "module_versions": {"ps3stor": "2.0.0.90"},
+        "module_loaded": {"ps3stor": False},
+        "boot_bdfs": ("0000:00:1f.2",),
+        "boot_state_known": True,
+    }
+    base.update(overrides)
+    return HostProbe(**base)  # type: ignore[arg-type]
+
+
+def _plan(probe: HostProbe | None, repo: DriverRepository, **kwargs: object) -> DriverPlanEntry:
+    return plan_entry(
+        probe,
+        host_id="srv-001",
+        vendor="linkdata",
+        repository=repo,
+        host_pci=("0000:41:00.0",),
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+def test_probe_failure_blocks(repo: DriverRepository) -> None:
+    entry = _plan(None, repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.HOST_PROBE_FAILED)
+
+
+def test_unknown_os_is_unsupported(repo: DriverRepository) -> None:
+    entry = _plan(_probe(os_id="", os_version=""), repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.OS_UNSUPPORTED)
+
+
+def test_missing_package_for_os_key_blocks(repo: DriverRepository) -> None:
+    entry = _plan(_probe(os_id="ubuntu", os_version="22.04"), repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.PACKAGE_NOT_FOUND)
+    assert entry.os_key == "ubuntu22.04-x86_64"
+
+
+def test_format_must_match_package_manager(repo: DriverRepository) -> None:
+    entry = _plan(_probe(pkg_manager="deb"), repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.PACKAGE_FORMAT_MISMATCH)
+
+
+def test_no_package_manager_blocks(repo: DriverRepository) -> None:
+    entry = _plan(_probe(pkg_manager="none"), repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.PACKAGE_FORMAT_MISMATCH)
+
+
+def test_unknown_boot_state_blocks(repo: DriverRepository) -> None:
+    entry = _plan(_probe(boot_bdfs=(), boot_state_known=False), repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.BOOT_STATE_UNKNOWN)
+
+
+def test_system_on_card_is_blocked(repo: DriverRepository) -> None:
+    entry = plan_entry(
+        _probe(boot_bdfs=("0000:41:00.0",)),
+        host_id="srv-001",
+        vendor="linkdata",
+        repository=repo,
+        host_pci=("0000:41:00.0", "0000:81:00.0"),
+    )
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.SYSTEM_ON_CARD)
+    assert entry.package_path is None
+
+
+def test_same_version_is_up_to_date(repo: DriverRepository) -> None:
+    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.105"}), repo)
+    assert (entry.action, entry.code) == ("UP_TO_DATE", None)
+    assert entry.installed_version == "2.0.0.105"
+
+
+def test_missing_installed_version_is_install(repo: DriverRepository) -> None:
+    entry = _plan(_probe(module_versions={"ps3stor": None}), repo)
+    assert (entry.action, entry.code) == ("INSTALL", None)
+    assert entry.target_version == "2.0.0.105"
+    assert entry.package_path is not None and entry.package_path.is_file()
+
+
+def test_older_installed_is_upgrade_install(repo: DriverRepository) -> None:
+    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.90"}), repo)
+    assert (entry.action, entry.code) == ("INSTALL", None)
+
+
+def test_newer_installed_is_downgrade_block(repo: DriverRepository) -> None:
+    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.200"}), repo)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.DOWNGRADE_NOT_SUPPORTED)
+
+
+def test_explicit_version_pins_the_package(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    _add_package(root, version="2.0.0.90")
+    _add_package(root, version="2.0.0.105")
+    write_driver_index(root)
+    repo = DriverRepository(root)
+    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.90"}), repo, explicit_version="2.0.0.105")
+    assert entry.action == "INSTALL" and entry.target_version == "2.0.0.105"
+
+    missing = _plan(_probe(), repo, explicit_version="9.9.9")
+    assert (missing.action, missing.code) == ("SKIP", DriverCode.PACKAGE_NOT_FOUND)
+
+
+def test_install_entry_is_self_contained(repo: DriverRepository) -> None:
+    """计划条目自带 module / format / sha256 —— 执行器不必回头读仓库。"""
+    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.90"}), repo)
+    assert entry.module == "ps3stor"
+    assert entry.package_format == "rpm"
+    assert entry.package_sha256 == sha256_bytes(b"PKG-linkdata-2.0.0.105")
+
+
+def test_vendor_is_case_insensitive(repo: DriverRepository) -> None:
+    entry = plan_entry(
+        _probe(),
+        host_id="srv-001",
+        vendor="Linkdata",
+        repository=repo,
+        host_pci=("0000:41:00.0",),
+    )
+    assert entry.action == "INSTALL"

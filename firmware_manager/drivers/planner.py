@@ -1,0 +1,222 @@
+"""主机级驱动任务规划（纯函数：探针 + 仓库 → 每条主机的动作/阻断码）。
+
+**判定顺序即契约**（改顺序 = 改语义）：探针失败 → OS 无包 → 包格式不符 → 启动盘未知 →
+卡下系统 → 已达标 → 未安装 / 可升级 → 降级阻断。逐条理由：
+
+* ``SYSTEM_ON_CARD`` 排在版本判定之前：OS 装在受管卡下的盘上时，装驱动等于动
+  启动链，哪怕"只是同版本重装"也不做（用户口径：卡下系统直接阻断）；
+* ``BOOT_STATE_UNKNOWN`` 也在版本判定之前：拿不到启动盘归属就不装（fail-closed，
+  与 ``Device.is_boot_device == "unknown"`` 按 yes 处理的既有口径一致）；
+* ``installed`` 读不到 / 不可解析 → 按 ``INSTALL`` 处理（驱动安装本来就要覆盖这种情况），
+  但 ``message`` 里写明"读不到"，不假装它是升级。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from ..versioning import version_compare
+from .models import DRIVER_CODE_LABELS, DriverCode
+from .probe import HostProbe
+from .repository import DriverRepository
+
+#: 计划动作取值（与 ``DriverTaskResult`` 区分：这里只有计划期三态）。
+ACTION_INSTALL: Final[str] = "INSTALL"
+ACTION_UP_TO_DATE: Final[str] = "UP_TO_DATE"
+ACTION_SKIP: Final[str] = "SKIP"
+
+
+@dataclass(frozen=True, slots=True)
+class DriverPlanEntry:
+    """一条主机级驱动任务（每主机 × 每厂商 一条）。"""
+
+    host_id: str
+    vendor: str
+    action: str
+    code: DriverCode | None
+    reason: str
+    os_key: str | None
+    installed_version: str | None
+    target_version: str | None
+    package_path: Path | None
+    driver_id: str | None
+    #: 下面三个字段让计划条目**自包含**（``--dry-run`` 落盘的 plan.json 可直接回放）：
+    #: 执行器不必回头再读一遍仓库，也不需要知道仓库路径。
+    module: str | None = None
+    package_format: str | None = None
+    package_sha256: str | None = None
+
+    @property
+    def blocked(self) -> bool:
+        return self.code is not None and self.action == ACTION_SKIP
+
+    @property
+    def executable(self) -> bool:
+        return self.action == ACTION_INSTALL
+
+
+def _label(code: DriverCode) -> str:
+    return DRIVER_CODE_LABELS.get(code, code.value)
+
+
+def _skip(
+    host_id: str,
+    vendor: str,
+    code: DriverCode,
+    reason: str,
+    *,
+    os_key: str | None = None,
+    installed: str | None = None,
+    target: str | None = None,
+) -> DriverPlanEntry:
+    return DriverPlanEntry(
+        host_id=host_id,
+        vendor=vendor,
+        action=ACTION_SKIP,
+        code=code,
+        reason=reason,
+        os_key=os_key,
+        installed_version=installed,
+        target_version=target,
+        package_path=None,
+        driver_id=None,
+    )
+
+
+def plan_entry(
+    probe: HostProbe | None,
+    *,
+    host_id: str,
+    vendor: str,
+    repository: DriverRepository,
+    explicit_version: str | None = None,
+    host_pci: tuple[str, ...] = (),
+) -> DriverPlanEntry:
+    """一台主机 × 一个厂商 → 一条 :class:`DriverPlanEntry`。
+
+    ``host_pci`` 是该厂商卡在这台主机上的 PCI 地址集合（``dddd:bb:dd.f`` 小写）；
+    与 ``probe.boot_bdfs`` 有交集即判「卡下系统」。
+    """
+    vendor_key = (vendor or "").strip().lower()
+    if probe is None:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.HOST_PROBE_FAILED,
+            "主机探针失败（SSH 不可达或探测命令全部失败）",
+        )
+
+    os_key = probe.os_key
+    if not os_key:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.OS_UNSUPPORTED,
+            "读不到目标机 OS 身份（/etc/os-release 或 uname 失败），无法确定驱动包",
+        )
+
+    candidate = repository.select(vendor=vendor_key, os_key=os_key, version=explicit_version)
+    if candidate is None:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.PACKAGE_NOT_FOUND,
+            f"驱动仓库没有 {vendor_key} 在 {os_key} 下的驱动包"
+            + (f"（点名版本 {explicit_version}）" if explicit_version else ""),
+            os_key=os_key,
+        )
+
+    manifest = candidate.manifest
+    installed = probe.version_of(manifest.module)
+
+    if manifest.package.format != probe.pkg_manager:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.PACKAGE_FORMAT_MISMATCH,
+            f"驱动包格式 {manifest.package.format} 与目标机包管理器"
+            f"（{probe.pkg_manager or '未探测到'}）不符",
+            os_key=os_key,
+            installed=installed,
+            target=manifest.version,
+        )
+
+    if not probe.boot_state_known:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.BOOT_STATE_UNKNOWN,
+            "读不到启动盘所属控制器（lsblk 失败或输出为空），无法排除卡下系统",
+            os_key=os_key,
+            installed=installed,
+            target=manifest.version,
+        )
+
+    boot = {bdf.lower() for bdf in probe.boot_bdfs}
+    cards = {bdf.lower() for bdf in host_pci}
+    if boot & cards:
+        return _skip(
+            host_id,
+            vendor_key,
+            DriverCode.SYSTEM_ON_CARD,
+            f"操作系统所在磁盘挂在受管卡下（启动盘 BDF：{', '.join(sorted(boot & cards))}），"
+            "按安全口径阻断驱动安装",
+            os_key=os_key,
+            installed=installed,
+            target=manifest.version,
+        )
+
+    if installed and version_compare(installed, manifest.version).order == 0:
+        return DriverPlanEntry(
+            host_id=host_id,
+            vendor=vendor_key,
+            action=ACTION_UP_TO_DATE,
+            code=None,
+            reason=f"已安装版本 {installed} 与目标版本一致",
+            os_key=os_key,
+            installed_version=installed,
+            target_version=manifest.version,
+            package_path=None,
+            driver_id=manifest.id,
+            module=manifest.module,
+            package_format=manifest.package.format,
+            package_sha256=manifest.package.sha256,
+        )
+
+    if installed:
+        order = version_compare(manifest.version, installed).order
+        if order is None:
+            # 已装版本不可解析：按需安装处理（覆盖安装目标版本），不猜大小。
+            action_note = f"已装版本 {installed} 不可解析，按覆盖安装处理"
+        elif order < 0:
+            return _skip(
+                host_id,
+                vendor_key,
+                DriverCode.DOWNGRADE_NOT_SUPPORTED,
+                f"已安装版本 {installed} 高于目标版本 {manifest.version}（本功能不做降级）",
+                os_key=os_key,
+                installed=installed,
+                target=manifest.version,
+            )
+        else:
+            action_note = f"升级 {installed} → {manifest.version}"
+    else:
+        action_note = f"未检测到已安装的 {manifest.module} 模块，按首次安装处理"
+
+    return DriverPlanEntry(
+        host_id=host_id,
+        vendor=vendor_key,
+        action=ACTION_INSTALL,
+        code=None,
+        reason=action_note,
+        os_key=os_key,
+        installed_version=installed,
+        target_version=manifest.version,
+        package_path=candidate.package_path,
+        driver_id=manifest.id,
+        module=manifest.module,
+        package_format=manifest.package.format,
+        package_sha256=manifest.package.sha256,
+    )
