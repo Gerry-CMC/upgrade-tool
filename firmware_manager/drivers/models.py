@@ -122,15 +122,15 @@ class DriverPackage(FrozenSchemaModel):
 
 
 class DriverManifest(FrozenSchemaModel):
-    """``drivers/<vendor>/<os_key>/<version>/driver.yaml`` 的正文。"""
+    """``drivers/<vendor>/<module>/<os_key>/<version>/driver.yaml`` 的正文。"""
 
     schema_version: int = 1
     id: str = Field(min_length=1, max_length=128)
     vendor: str = Field(min_length=1)
     module: str = Field(
         min_length=1,
-        pattern=r"^[A-Za-z0-9_]+$",
-        description="内核模块名（modinfo / lsmod 用它）",
+        pattern=r"^[a-z0-9_]+$",
+        description="内核模块名（modinfo / lsmod 用它）；小写 = 仓库目录段与驱动目标矩阵的键",
     )
     version: str = Field(min_length=1, description="驱动版本 = 模块 version 字段")
 

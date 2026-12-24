@@ -61,7 +61,7 @@ def test_publish_creates_layout_manifest_and_index(tmp_path: Path, repo_root: Pa
     result = publish_driver(repo_root, _draft(package))
 
     assert result.manifest_path == (
-        repo_root / "linkdata" / "el8-x86_64" / "1.2.3" / MANIFEST_FILE_NAME
+        repo_root / "linkdata" / "ps3stor" / "el8-x86_64" / "1.2.3" / MANIFEST_FILE_NAME
     )
     assert result.package_path == result.manifest_path.parent / package.name
     assert result.package_path.is_file()
@@ -71,7 +71,7 @@ def test_publish_creates_layout_manifest_and_index(tmp_path: Path, repo_root: Pa
     assert result.manifest.package.sha256 == sha256_file(package)
     assert result.manifest.arch == "x86_64"
     assert DriverRepository(repo_root).verify() == ()
-    picked = DriverRepository(repo_root).select(vendor="linkdata", os_key="el8-x86_64")
+    picked = DriverRepository(repo_root).select(vendor="linkdata", module="ps3stor", os_key="el8-x86_64")
     assert picked is not None
     assert picked.manifest.version == "1.2.3"
     assert picked.manifest.module == "ps3stor"
@@ -82,7 +82,7 @@ def test_publish_fills_package_name_from_file_name(tmp_path: Path, repo_root: Pa
     result = publish_driver(repo_root, _draft(package))
     assert result.manifest.package.name == "ps3stor"
     assert result.manifest.package.file == package.name
-    assert result.manifest.id == "linkdata-el8-x86_64-1.2.3"
+    assert result.manifest.id == "linkdata-ps3stor-el8-x86_64-1.2.3"
 
 
 def test_publish_overwrites_same_version_and_drops_old_package_file(
@@ -93,7 +93,7 @@ def test_publish_overwrites_same_version_and_drops_old_package_file(
     result = publish_driver(repo_root, _draft(second))
 
     assert result.overwritten is True
-    folder = repo_root / "linkdata" / "el8-x86_64" / "1.2.3"
+    folder = repo_root / "linkdata" / "ps3stor" / "el8-x86_64" / "1.2.3"
     assert sorted(item.name for item in folder.iterdir()) == [
         "driver.yaml",
         "ps3stor-1.2.3-2.el8.x86_64.rpm",
@@ -108,6 +108,7 @@ def test_publish_overwrites_same_version_and_drops_old_package_file(
         ({"version": "v1.2 beta"}, "校验未通过"),
         ({"os_key": "el8"}, "os_key 必须以"),
         ({"vendor": "../evil"}, "厂商键"),
+        ({"module": "PS3Stor"}, "校验未通过"),
         ({"package_file": Path("no-such.rpm")}, "驱动包文件不存在"),
     ],
 )
@@ -136,7 +137,7 @@ def test_publish_rejects_format_suffix_mismatch(tmp_path: Path, repo_root: Path)
 
 
 def test_publish_refuses_dirty_repo(repo_root: Path, tmp_path: Path) -> None:
-    stray = repo_root / "linkdata" / "el8-x86_64" / "0.9.0"
+    stray = repo_root / "linkdata" / "ps3stor" / "el8-x86_64" / "0.9.0"
     stray.mkdir(parents=True)
     (stray / MANIFEST_FILE_NAME).write_text("schema_version: 1\n", encoding="utf-8", newline="")
     (repo_root / "DRIVERS.sha256").write_text("", encoding="utf-8", newline="")
@@ -144,4 +145,4 @@ def test_publish_refuses_dirty_repo(repo_root: Path, tmp_path: Path) -> None:
     with pytest.raises(DriverRepositoryError) as excinfo:
         publish_driver(repo_root, _draft(_package(tmp_path)))
     assert "体检未通过" in str(excinfo.value)
-    assert not (repo_root / "linkdata" / "el8-x86_64" / "1.2.3").exists()
+    assert not (repo_root / "linkdata" / "ps3stor" / "el8-x86_64" / "1.2.3").exists()

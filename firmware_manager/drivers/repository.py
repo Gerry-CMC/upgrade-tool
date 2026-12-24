@@ -1,4 +1,4 @@
-"""驱动包仓库：``drivers/<vendor>/<os_key>/<version>/driver.yaml`` + ``DRIVERS.sha256``。
+"""驱动包仓库：``drivers/<vendor>/<module>/<os_key>/<version>/driver.yaml`` + ``DRIVERS.sha256``。
 
 与固件仓库（``firmware_repo/``）**同一套防篡改口径**：
 
@@ -48,10 +48,10 @@ class DriverCandidate:
 
 
 def _manifest_paths(root: Path) -> list[Path]:
-    """仓库里所有 ``driver.yaml``（三层目录：``<vendor>/<os_key>/<version>/``）。"""
+    """仓库里所有 ``driver.yaml``（四层目录：``<vendor>/<module>/<os_key>/<version>/``）。"""
     if not root.is_dir():
         return []
-    return sorted(root.glob(f"*/*/*/{MANIFEST_FILE_NAME}"))
+    return sorted(root.glob(f"*/*/*/*/{MANIFEST_FILE_NAME}"))
 
 
 def _load_manifest(manifest_path: Path) -> DriverManifest:
@@ -131,14 +131,17 @@ class DriverRepository:
         return tuple(candidates)
 
     def select(
-        self, *, vendor: str, os_key: str, version: str | None = None
+        self, *, vendor: str, module: str, os_key: str, version: str | None = None
     ) -> DriverCandidate | None:
-        """同 ``vendor`` + ``os_key`` 取语义序最高版本；``version`` 点名时须精确命中。"""
+        """同 ``vendor`` + ``module`` + ``os_key`` 取语义序最高版本；``version`` 点名时须精确命中。"""
         vendor_key = (vendor or "").strip().lower()
+        module_key = (module or "").strip().lower()
         matches = [
             candidate
             for candidate in self.load_all()
-            if candidate.manifest.vendor_key == vendor_key and candidate.manifest.os_key == os_key
+            if candidate.manifest.vendor_key == vendor_key
+            and candidate.manifest.module == module_key
+            and candidate.manifest.os_key == os_key
         ]
         if version is not None:
             for candidate in matches:
@@ -158,21 +161,35 @@ class DriverRepository:
         """仓库里出现过的厂商键（小写，去重排序）。"""
         return tuple(sorted({c.manifest.vendor_key for c in self.load_all()}))
 
+    def drivers(self) -> tuple[tuple[str, str], ...]:
+        """仓库里出现过的 ``(vendor, module)`` 键（小写，去重排序）—— 隐式目标矩阵用它。"""
+        return tuple(
+            sorted({(c.manifest.vendor_key, c.manifest.module) for c in self.load_all()})
+        )
+
     def verify(self) -> tuple[str, ...]:
         """只读体检：返回问题清单（空 = 干净）。**不抛异常**，供 CLI 打印。"""
         validator = self._validator()
-        if not validator.exists:
-            return (f"缺少索引文件 {DRIVERS_INDEX_NAME}：{validator.index_path}",)
-
         problems: list[str] = []
-        try:
-            found = validator.find_problems()
-        except ManifestSchemaError as exc:
-            return (str(exc),)
-        problems.extend(f"索引登记的文件缺失：{item}" for item in found.missing)
-        problems.extend(f"哈希不符：{item}" for item in found.mismatched)
+        if not validator.exists:
+            problems.append(f"缺少索引文件 {DRIVERS_INDEX_NAME}：{validator.index_path}")
+        else:
+            try:
+                found = validator.find_problems()
+            except ManifestSchemaError as exc:
+                return (str(exc),)
+            problems.extend(f"索引登记的文件缺失：{item}" for item in found.missing)
+            problems.extend(f"哈希不符：{item}" for item in found.mismatched)
 
-        for manifest_path in _manifest_paths(self._root):
-            if not validator.is_registered(manifest_path):
-                problems.append(f"未登记：{_relative(self._root, manifest_path)}")
+            for manifest_path in _manifest_paths(self._root):
+                if not validator.is_registered(manifest_path):
+                    problems.append(f"未登记：{_relative(self._root, manifest_path)}")
+        if not _manifest_paths(self._root) and self._root.is_dir():
+            legacy = sorted(self._root.glob("*/*/*/driver.yaml"))
+            if legacy:
+                problems.append(
+                    "旧版三层布局不被识别："
+                    f"{_relative(self._root, legacy[0].parent)}"
+                    "（本版本要求四层 <vendor>/<module>/<os_key>/<version>，请重新入库）"
+                )
         return tuple(problems)

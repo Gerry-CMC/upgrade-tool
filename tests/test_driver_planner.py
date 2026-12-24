@@ -26,7 +26,7 @@ def _add_package(
     module: str = "ps3stor",
     arch: str = "x86_64",
 ) -> None:
-    folder = root / vendor / os_key / version
+    folder = root / vendor / module / os_key / version
     folder.mkdir(parents=True, exist_ok=True)
     package_name = f"{module}-{version}-1.{os_key.split('-')[0]}.{arch}.{fmt}"
     payload = f"PKG-{vendor}-{version}".encode()

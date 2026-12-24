@@ -21,7 +21,7 @@ from firmware_manager.paths import Layout
 
 
 def _add_package(root: Path, *, vendor: str = "linkdata", version: str = "2.0.0.105") -> None:
-    folder = root / vendor / "el8-x86_64" / version
+    folder = root / vendor / "ps3stor" / "el8-x86_64" / version
     folder.mkdir(parents=True, exist_ok=True)
     package_name = f"ps3stor-{version}-1.el8.x86_64.rpm"
     payload = f"PKG-{vendor}-{version}".encode()

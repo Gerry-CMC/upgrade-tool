@@ -8,6 +8,7 @@ import pytest
 
 from firmware_manager.drivers.repository import (
     DRIVERS_INDEX_NAME,
+    MANIFEST_FILE_NAME,
     DriverRepository,
     DriverRepositoryError,
     build_index_text,
@@ -27,7 +28,7 @@ def _add_package(
 ) -> Path:
     """在 ``root`` 下造一份 driver.yaml + 包文件（内容确定、哈希随之固定）。"""
     arch = os_key.rsplit("-", 1)[1]
-    folder = root / vendor.lower() / os_key / version
+    folder = root / vendor.lower() / module / os_key / version
     folder.mkdir(parents=True, exist_ok=True)
     suffix = "rpm" if fmt == "rpm" else "deb"
     package_name = f"{module}-{version}.{suffix}"
@@ -109,7 +110,7 @@ def test_select_picks_highest_version_semantically(repo_root: Path) -> None:
     _add_package(repo_root, version="2.10.0.6")
     write_driver_index(repo_root)
 
-    chosen = DriverRepository(repo_root).select(vendor="linkdata", os_key="el8-x86_64")
+    chosen = DriverRepository(repo_root).select(vendor="linkdata", module="ps3stor", os_key="el8-x86_64")
     assert chosen is not None
     assert chosen.manifest.version == "2.10.0.6"
 
@@ -118,9 +119,9 @@ def test_select_is_case_insensitive_on_vendor(repo_root: Path) -> None:
     _add_package(repo_root, vendor="Linkdata")
     write_driver_index(repo_root)
     repo = DriverRepository(repo_root)
-    assert repo.select(vendor="Linkdata", os_key="el8-x86_64") is not None
-    assert repo.select(vendor="linkdata", os_key="el8-x86_64") is not None
-    assert repo.select(vendor="LINKDATA", os_key="el8-x86_64") is not None
+    assert repo.select(vendor="Linkdata", module="ps3stor", os_key="el8-x86_64") is not None
+    assert repo.select(vendor="linkdata", module="ps3stor", os_key="el8-x86_64") is not None
+    assert repo.select(vendor="LINKDATA", module="ps3stor", os_key="el8-x86_64") is not None
 
 
 def test_select_can_pin_an_explicit_version(repo_root: Path) -> None:
@@ -129,16 +130,16 @@ def test_select_can_pin_an_explicit_version(repo_root: Path) -> None:
     write_driver_index(repo_root)
     repo = DriverRepository(repo_root)
 
-    pinned = repo.select(vendor="linkdata", os_key="el8-x86_64", version="2.0.0.90")
+    pinned = repo.select(vendor="linkdata", module="ps3stor", os_key="el8-x86_64", version="2.0.0.90")
     assert pinned is not None
     assert pinned.manifest.version == "2.0.0.90"
-    assert repo.select(vendor="linkdata", os_key="el8-x86_64", version="9.9.9") is None
+    assert repo.select(vendor="linkdata", module="ps3stor", os_key="el8-x86_64", version="9.9.9") is None
 
 
 def test_select_returns_none_when_os_key_missing(repo_root: Path) -> None:
     _add_package(repo_root, os_key="el8-x86_64")
     write_driver_index(repo_root)
-    assert DriverRepository(repo_root).select(vendor="linkdata", os_key="ubuntu22.04-x86_64") is None
+    assert DriverRepository(repo_root).select(vendor="linkdata", module="ps3stor", os_key="ubuntu22.04-x86_64") is None
 
 
 def test_vendors_lists_lowercased_vendor_keys(repo_root: Path) -> None:
@@ -165,4 +166,36 @@ def test_build_index_text_uses_relative_paths_without_dot_prefix(repo_root: Path
         _digest, relative = line.split("  ")
         assert not relative.startswith("./")
         assert not relative.startswith("/")
-    assert any(line.endswith("linkdata/el8-x86_64/2.0.0.105/driver.yaml") for line in lines)
+    assert any(line.endswith("linkdata/ps3stor/el8-x86_64/2.0.0.105/driver.yaml") for line in lines)
+
+
+def test_select_filters_by_module(repo_root: Path) -> None:
+    _add_package(repo_root, vendor="linkdata", module="ps3stor")
+    _add_package(repo_root, vendor="linkdata", module="ngbe", version="1.0.0")
+    write_driver_index(repo_root)
+    repo = DriverRepository(repo_root)
+    picked = repo.select(vendor="linkdata", module="ps3stor", os_key="el8-x86_64")
+    assert picked is not None and picked.manifest.module == "ps3stor"
+    other = repo.select(vendor="linkdata", module="ngbe", os_key="el8-x86_64")
+    assert other is not None and other.manifest.version == "1.0.0"
+    assert repo.select(vendor="linkdata", module="nosuch", os_key="el8-x86_64") is None
+
+
+def test_drivers_lists_sorted_vendor_module_pairs(repo_root: Path) -> None:
+    _add_package(repo_root, vendor="linkdata", module="ps3stor")
+    _add_package(repo_root, vendor="broadcom", module="mpt3sas", version="45.0.0.1")
+    write_driver_index(repo_root)
+    assert DriverRepository(repo_root).drivers() == (
+        ("broadcom", "mpt3sas"),
+        ("linkdata", "ps3stor"),
+    )
+
+
+def test_verify_reports_legacy_three_level_layout(repo_root: Path) -> None:
+    legacy = repo_root / "linkdata" / "el8-x86_64" / "2.0.0.105"
+    legacy.mkdir(parents=True, exist_ok=True)
+    (legacy / MANIFEST_FILE_NAME).write_text(
+        "schema_version: 1\n", encoding="utf-8", newline=""
+    )
+    problems = DriverRepository(repo_root).verify()
+    assert any("旧版三层布局" in item for item in problems)

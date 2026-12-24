@@ -7,7 +7,7 @@ python scripts/build_driver_index.py                 # 默认扫 ./drivers
 python scripts/build_driver_index.py D:/drivers      # 指定仓库根
 ```
 
-**什么时候必须跑**：新增 / 修改 / 删除任何一个 ``drivers/<vendor>/<os_key>/<version>/``
+**什么时候必须跑**：新增 / 修改 / 删除任何一个 ``drivers/<vendor>/<module>/<os_key>/<version>/``
 目录之后。未登记或哈希不符的清单会被仓库拒绝加载（:class:`DriverRepositoryError`），
 所以"改完忘跑"的症状是整仓加载失败，而不是静默用旧值。
 

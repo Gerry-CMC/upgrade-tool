@@ -82,6 +82,11 @@ def test_module_name_is_restricted() -> None:
         DriverManifest.model_validate(_with(module="ps3stor; rm -rf /"))
 
 
+def test_module_must_be_lowercase() -> None:
+    with pytest.raises(ValidationError):
+        DriverManifest.model_validate(_with(module="PS3Stor"))
+
+
 def test_driver_code_is_a_closed_set() -> None:
     names = {code.name for code in DriverCode}
     for expected in (

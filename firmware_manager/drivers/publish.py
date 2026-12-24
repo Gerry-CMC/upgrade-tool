@@ -7,7 +7,7 @@
 * 落盘顺序：拷包 → 写 ``driver.yaml`` → 整仓重建 ``DRIVERS.sha256`` → 立刻 ``verify()``；
 * 任何一步失败都抛 :class:`DriverRepositoryError`，调用方按一条消息展示即可。
 
-同一 ``<vendor>/<os_key>/<version>/`` 重复入库 = 覆盖（与「导入固件镜像」同名覆盖同口径）；
+同一 ``<vendor>/<module>/<os_key>/<version>/`` 重复入库 = 覆盖（与「导入固件镜像」同名覆盖同口径）；
 包文件名变了的话，旧包文件随之删掉，不留未登记的孤儿文件。
 """
 
@@ -151,14 +151,15 @@ def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
         msg = f"厂商键只能用小写字母/数字/. _ -（目录名就是它）：{draft.vendor!r}"
         raise DriverRepositoryError(msg)
 
+    module = draft.module.strip()
     version = draft.version.strip()
     package_name = draft.package_name.strip() or guess_driver_fields(source.name)[0]
-    manifest_id = draft.manifest_id.strip() or f"{vendor_key}-{os_key}-{version}"
+    manifest_id = draft.manifest_id.strip() or f"{vendor_key}-{module}-{os_key}-{version}"
     payload = {
         "schema_version": 1,
         "id": manifest_id,
         "vendor": vendor,
-        "module": draft.module.strip(),
+        "module": module,
         "version": version,
         "os_key": os_key,
         "arch": arch,
@@ -182,7 +183,7 @@ def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
             msg = f"驱动仓库当前体检未通过，先修好再入库：\n  {detail}"
             raise DriverRepositoryError(msg)
 
-    target_dir = root / vendor_key / manifest.os_key / manifest.version
+    target_dir = root / vendor_key / manifest.module / manifest.os_key / manifest.version
     target_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = target_dir / MANIFEST_FILE_NAME
     target_package = target_dir / manifest.package.file
