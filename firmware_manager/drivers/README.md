@@ -16,7 +16,7 @@ drivers/                          ← 仓库根（界面「驱动仓库」输入
 └── <vendor>/                     ← 厂商键，小写（Linkdata、linkdata 视为同一个）
     └── <module>/                 ← 内核模块名，小写（= driver.yaml 的 module，如 ps3stor）
         └── <os_key>/             ← 目标机 OS 键，见 §2
-            └── <version>/        ← 驱动版本（语义序，见 §6）
+            └── <version>/        ← 驱动版本（语义序，见 §8）
                 ├── driver.yaml   ← 清单（见 §3）
                 └── <包文件>       ← rpm 或 deb，与 driver.yaml **同目录**
 ```
@@ -162,7 +162,54 @@ fwmanager driver scan -i inventory.yaml --matrix prod-mix            # 只看计
 fwmanager driver install -i inventory.yaml --matrix prod-mix         # 确认后真装
 ```
 
-## 6. 版本选择与安装行为
+## 6. 产品卡匹配（`driver.yaml` 的 `pci_ids`）
+
+上传时「勾支持的产品卡」写进 `driver.yaml` 的 `pci_ids`（旧清单不写这一项 = 不限卡，行为不变）：
+
+```yaml
+pci_ids:
+  - "1000:10e2"               # 只写 vvvv:dddd → 主机卡的 vendor:device 命中即可（不看子系统）
+  - "1ff2:30a2:1ff2:4010"     # 写四段 → 四个字段必须全等
+```
+
+- 主机侧数据来源：只读 `/sys/bus/pci/devices/*` 的 `vendor/device/subsystem_vendor/subsystem_device`；
+- 匹配精度两级（`firmware_manager/drivers/pci.py::pci_matches`）：两段声明看 `vendor:device`，
+  四段声明四字段全等；**主机侧读不到子系统时四段声明不算命中**（宁可不装）；
+- 读不到主机 PCI 表（虚拟化 / sysfs 缺失）→ `CARD_STATE_UNKNOWN` 阻断；
+- 主机上没这张卡 → `CARD_NOT_PRESENT` 跳过（多台主机混跑时绝大多数「跳过」行是这一条）；
+- `config/products.yaml` 里各型号的 `pci_ids` 可以直接抄过来。
+- 判定顺序（契约）：探针失败 → OS 未识别 → 无包 → **卡状态未知 → 没卡** → 包格式不符 →
+  启动盘未知 → 卡下系统 → 已达标 → 未安装/可升级 → 降级阻断。
+
+## 7. 批量入库（一次多个 OS 版本）
+
+一次上传多个 `.rpm` / `.deb`，OS 键 / 版本 / 架构**按每个包的文件名推断**：
+
+```bash
+fwmanager driver upload \
+  --package ps3stor-1.2.3-1.el8.x86_64.rpm \
+  --package ps3stor-1.2.3-1.el9.x86_64.rpm \
+  --package ps3stor_1.2.3-1~ubuntu22.04_amd64.deb \
+  --vendor Linkdata --module ps3stor --pci-id 1000:10e2
+```
+
+文件名里的发行版标记 → `os_key`（`guess_os_key`）：
+
+| 文件名里出现 | 产出 |
+| --- | --- |
+| `el8` / `rhel8` / `centos8` / `rocky8` / `alma8` | `el8-<arch>` |
+| `el9` | `el9-<arch>` |
+| `ubuntu22.04` | `ubuntu22.04-<arch>` |
+| `debian12` / `+deb12` | `debian12-<arch>` |
+| `ky10` / `kylinv10` | `kylinv10-<arch>` |
+| `openeuler22` | `openeuler22-<arch>` |
+
+推不出 OS 键或版本时会**报错并点名是哪个包**（不猜）：用 `--os-key` / `--version` 统一指定即可
+（统一指定时整批用同一个值）。整批先全量校验再落盘：任一包不合法 → 一个字节都不写；
+索引只重建一次。界面「上传驱动…」是同一能力的图形入口（选厂商 → 填内核模块 → 勾产品卡 →
+多选包 → 表格里核对 OS 键/版本 → 入库）。
+
+## 8. 版本选择与安装行为
 
 - 选择：同 `vendor` + `module` + `os_key` 取 `version_compare` 语义序最高版（**不是字符串排序**，
   `2.9.0.1` 会排在 `2.10.0.6` 前面）；目标矩阵点名的版本必须精确命中，找不到不猜。
@@ -178,7 +225,7 @@ fwmanager driver install -i inventory.yaml --matrix prod-mix         # 确认后
   `VERIFY_VERSION_MISMATCH`。
 - **不自动重启**：新驱动要重启才加载，结果里只回传 `reboot_required`。
 
-## 7. 阻断/失败码（`DriverCode`，中文名见 `DRIVER_CODE_LABELS`）
+## 9. 阻断/失败码（`DriverCode`，中文名见 `DRIVER_CODE_LABELS`）
 
 | 码 | 含义 | 阶段 |
 | --- | --- | --- |
@@ -187,6 +234,8 @@ fwmanager driver install -i inventory.yaml --matrix prod-mix         # 确认后
 | `DOWNGRADE_NOT_SUPPORTED` | 目标版本低于已装版本 | 装前 |
 | `OS_UNSUPPORTED` | 目标机 OS 未识别 | 装前 |
 | `PACKAGE_NOT_FOUND` / `PACKAGE_FORMAT_MISMATCH` | 没有匹配该 OS / 格式不符的包 | 装前 |
+| `CARD_STATE_UNKNOWN` | 读不到目标机 PCI 设备表，无法确认产品卡是否在位（fail-closed） | 装前 |
+| `CARD_NOT_PRESENT` | 该主机上没有驱动声明 `pci_ids` 支持的产品卡（跳过，不算失败） | 装前 |
 | `HOST_UNREACHABLE` / `AUTH_FAILED` / `HOST_PROBE_FAILED` | 探针阶段失败 | 装前 |
 | `PACKAGE_SHA256_MISMATCH` / `UPLOAD_FAILED` | 上传前的包校验 / 上传失败 | 安装 |
 | `PERM_DENIED` / `INSTALL_FAILED` / `VERIFY_VERSION_MISMATCH` | 提权 / 安装 / 版本校验失败 | 安装 |

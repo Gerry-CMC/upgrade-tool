@@ -224,8 +224,8 @@ class DriverTab(QWidget):
         )
 
     def _on_upload(self) -> None:
-        """「上传驱动…」：本地 rpm/deb 入库（建目录 → 写 driver.yaml → 重建 DRIVERS.sha256）。"""
-        from firmware_manager.drivers.publish import publish_driver
+        """「上传驱动…」：本地 rpm/deb 批量入库（建目录 → 写 driver.yaml → 重建 DRIVERS.sha256）。"""
+        from firmware_manager.drivers.publish import publish_drivers
         from firmware_manager.drivers.repository import DriverRepository, DriverRepositoryError
         from gui.driver_upload import DriverUploadDialog
         from gui.ui_threads import run_ui_background
@@ -240,26 +240,46 @@ class DriverTab(QWidget):
             drivers_root=str(root),
             vendors=self._known_vendors(),
             repo_vendors=repo_vendors,
+            cards_by_vendor=self._cards_by_vendor(),
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        draft = dialog.draft()
+        drafts = dialog.drafts()
         try:
-            result = run_ui_background(self, lambda: publish_driver(root, draft))
+            results = run_ui_background(self, lambda: publish_drivers(root, drafts))
         except Exception as exc:
             self._log_line(f"✗ 驱动入库失败：{exc}")
             self._window._warn(f"驱动入库失败：{exc}")
             return
-        self._log_line(
-            f"✓ 驱动已入库：{result.manifest_path}\n"
-            f"  包：{result.package_path}\n"
-            f"  索引：{result.index_path}（{result.index_entries} 条，已重建）"
-        )
-        if result.overwritten:
-            self._log_line("  同名版本已覆盖（旧包文件已清理）")
-        vendor_key = draft.vendor.strip().lower()
+        for result in results:
+            self._log_line(
+                f"✓ 驱动已入库：{result.manifest_path}\n"
+                f"  包：{result.package_path}\n"
+                f"  索引：{result.index_path}（{result.index_entries} 条，已重建）"
+            )
+            if result.overwritten:
+                self._log_line("  同名版本已覆盖（旧包文件已清理）")
+        first = drafts[0]
+        vendor_key = first.vendor.strip().lower()
         self._remember_vendor(vendor_key)
-        self._window._set_status(f"驱动已入库：{vendor_key} / {draft.os_key} / {draft.version}")
+        self._window._set_status(
+            f"驱动已入库：{len(results)} 个包（{vendor_key} / {first.module}）"
+        )
+
+    def _cards_by_vendor(self) -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
+        """``products.yaml`` 里每个厂商的产品卡（型号 + PCI 身份）—— 上传对话框的勾选项。"""
+        catalog = getattr(self._window, "_catalog", None)
+        if catalog is None:
+            return {}
+        grouped: dict[str, list[tuple[str, tuple[str, ...]]]] = {}
+        for product in catalog.enabled_products:
+            vendor_key = str(getattr(product, "vendor", "")).strip().lower()
+            if not vendor_key:
+                continue
+            model = str(getattr(product, "model", "")).strip()
+            pci_ids = tuple(getattr(product, "pci_ids", ()) or ())
+            grouped.setdefault(vendor_key, []).append((model, pci_ids))
+        return {key: tuple(value) for key, value in grouped.items()}
 
     def _known_vendors(self) -> tuple[str, ...]:
         """产品配置表里的厂商键（小写去重）—— 只作下拉候选，不强制。"""

@@ -62,11 +62,28 @@ if page is not None:
     ]
 upload = {{}}
 if page is not None:
+    from pathlib import Path
     from gui.driver_upload import DriverUploadDialog
-    dlg = DriverUploadDialog(w, drivers_root="drivers", vendors=("linkdata",))
+    dlg = DriverUploadDialog(
+        w,
+        drivers_root="drivers",
+        vendors=("linkdata",),
+        cards_by_vendor={{"linkdata": (("PS3000", ("1ff2:30a2",)), ("PS5000", ("1ff2:30a3",)))}},
+    )
+    dlg._add_row(Path("ps3stor-1.2.3-1.el8.x86_64.rpm"))
+    dlg._add_row(Path("ps3stor-1.2.3-1.el9.x86_64.rpm"))
+    dlg.vendor_combo.setCurrentText("linkdata")
+    dlg.module_combo.setCurrentText("ps3stor")
+    dlg.pci_ids_edit.setText("1000:10e2")
+    drafts = dlg.drafts()
     upload = {{
         "ok_enabled": dlg.ok_button.isEnabled(),
-        "has_package_edit": dlg.package_edit is not None,
+        "has_packages_table": dlg.packages_table is not None,
+        "rows": dlg.packages_table.rowCount(),
+        "os_keys": [d.os_key for d in drafts],
+        "pci_ids": list(drafts[0].pci_ids),
+        "preview": dlg.preview.text(),
+        "cards": dlg._cards_container.count(),
     }}
 print({_MARK!r} + json.dumps({{
     "tabs": tabs,
@@ -187,8 +204,13 @@ def test_driver_tab_has_upload_button(driver_ui: dict) -> None:
 
 
 def test_driver_tab_can_open_upload_dialog(driver_ui: dict) -> None:
-    assert driver_ui["upload"]["has_package_edit"] is True
-    assert driver_ui["upload"]["ok_enabled"] is False
+    assert driver_ui["upload"]["has_packages_table"] is True
+    assert driver_ui["upload"]["rows"] == 2
+    assert driver_ui["upload"]["os_keys"] == ["el8-x86_64", "el9-x86_64"]
+    assert driver_ui["upload"]["pci_ids"] == ["1000:10e2"]
+    assert driver_ui["upload"]["cards"] == 2
+    assert driver_ui["upload"]["ok_enabled"] is True
+    assert "DRIVERS.sha256" in driver_ui["upload"]["preview"]
 
 
 def test_driver_upload_dialog_starts_with_ok_disabled_and_shows_target() -> None:
@@ -206,7 +228,10 @@ dlg = DriverUploadDialog(w, drivers_root="drivers", vendors=("linkdata",))
 print({_MARK!r} + json.dumps({{
     "ok_enabled": dlg.ok_button.isEnabled(),
     "preview": dlg.preview.text(),
-    "os_key": dlg.os_key_combo.currentText(),
+    "headers": [
+        dlg.packages_table.horizontalHeaderItem(c).text()
+        for c in range(dlg.packages_table.columnCount())
+    ],
     "vendors": [dlg.vendor_combo.itemText(i) for i in range(dlg.vendor_combo.count())],
 }}, ensure_ascii=False))
 """
@@ -222,7 +247,7 @@ print({_MARK!r} + json.dumps({{
     payload = json.loads(line[len(_MARK) :])
     assert payload["ok_enabled"] is False
     assert "DRIVERS.sha256" in payload["preview"]
-    assert payload["os_key"] == "el8-x86_64"
+    assert payload["headers"] == ["文件", "OS 键*", "版本*", "架构", "包名"]
     assert "linkdata" in payload["vendors"]
 
 
