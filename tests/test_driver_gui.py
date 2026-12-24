@@ -161,3 +161,38 @@ def test_driver_worker_scan_row_columns_match_table() -> None:
     assert row[0] == "srv-a"
     assert row[1] == "linkdata"
     assert row[4] == "1.2.3"
+
+
+def test_driver_upload_dialog_starts_with_ok_disabled_and_shows_target() -> None:
+    script = f"""
+import json, os, sys
+sys.path.insert(0, {str(_ROOT)!r})
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from gui.main import MainWindow
+from gui.driver_upload import DriverUploadDialog
+
+w = MainWindow()
+dlg = DriverUploadDialog(w, drivers_root="drivers", vendors=("linkdata",))
+print({_MARK!r} + json.dumps({{
+    "ok_enabled": dlg.ok_button.isEnabled(),
+    "preview": dlg.preview.text(),
+    "os_key": dlg.os_key_combo.currentText(),
+    "vendors": [dlg.vendor_combo.itemText(i) for i in range(dlg.vendor_combo.count())],
+}}, ensure_ascii=False))
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=str(_ROOT),
+    )
+    line = next((x for x in proc.stdout.splitlines() if x.startswith(_MARK)), "")
+    assert line, proc.stderr[-800:]
+    payload = json.loads(line[len(_MARK) :])
+    assert payload["ok_enabled"] is False
+    assert "DRIVERS.sha256" in payload["preview"]
+    assert payload["os_key"] == "el8-x86_64"
+    assert "linkdata" in payload["vendors"]
