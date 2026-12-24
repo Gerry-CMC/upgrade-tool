@@ -10,7 +10,9 @@ from firmware_manager.drivers.publish import (
     DriverDraft,
     arch_of,
     guess_driver_fields,
+    guess_os_key,
     publish_driver,
+    publish_drivers,
 )
 from firmware_manager.drivers.repository import (
     MANIFEST_FILE_NAME,
@@ -146,3 +148,61 @@ def test_publish_refuses_dirty_repo(repo_root: Path, tmp_path: Path) -> None:
         publish_driver(repo_root, _draft(_package(tmp_path)))
     assert "体检未通过" in str(excinfo.value)
     assert not (repo_root / "linkdata" / "ps3stor" / "el8-x86_64" / "1.2.3").exists()
+
+
+def test_guess_os_key_table() -> None:
+    assert guess_os_key("ps3stor-1.2.3-1.el8.x86_64.rpm") == "el8-x86_64"
+    assert guess_os_key("ps3stor-2.0.0.105-1.el9.x86_64.rpm") == "el9-x86_64"
+    assert guess_os_key("ps3stor_1.2.3-1~ubuntu22.04_amd64.deb") == "ubuntu22.04-x86_64"
+    assert guess_os_key("ps3stor_1.2.3-1~debian12_arm64.deb") == "debian12-aarch64"
+    assert guess_os_key("ngbe-1.0.0-1.ky10.x86_64.rpm") == "kylinv10-x86_64"
+    assert guess_os_key("ps3stor_1.2.3-1_amd64.deb") == ""
+
+
+def test_publish_drivers_batch_writes_all_and_rebuilds_index_once(
+    tmp_path: Path, repo_root: Path
+) -> None:
+    el8 = _package(tmp_path, "ps3stor-1.2.3-1.el8.x86_64.rpm")
+    el9 = _package(tmp_path, "ps3stor-1.2.3-1.el9.x86_64.rpm")
+    drafts = [
+        _draft(el8, os_key="el8-x86_64"),
+        _draft(el9, os_key="el9-x86_64"),
+    ]
+    results = publish_drivers(repo_root, drafts)
+    assert len(results) == 2
+    assert results[0].index_entries == 4  # 2 个 driver.yaml + 2 个包
+    assert results[1].index_entries == 4
+    assert DriverRepository(repo_root).verify() == ()
+    base = repo_root / "linkdata" / "ps3stor"
+    assert (base / "el8-x86_64" / "1.2.3" / MANIFEST_FILE_NAME).is_file()
+    assert (base / "el9-x86_64" / "1.2.3" / MANIFEST_FILE_NAME).is_file()
+
+
+def test_publish_drivers_rejects_duplicate_target_in_one_batch(
+    tmp_path: Path, repo_root: Path
+) -> None:
+    package = _package(tmp_path)
+    with pytest.raises(DriverRepositoryError, match="重复"):
+        publish_drivers(repo_root, [_draft(package), _draft(package)])
+
+
+def test_publish_drivers_validates_everything_before_writing(
+    tmp_path: Path, repo_root: Path
+) -> None:
+    good = _package(tmp_path, "ps3stor-1.2.3-1.el8.x86_64.rpm")
+    bad = _package(tmp_path, "ps3stor-1.2.3-1.el9.x86_64.rpm")
+    drafts = [
+        _draft(good, os_key="el8-x86_64"),
+        _draft(bad, os_key="el9-x86_64", version="v1.2 beta"),  # 不可解析 → 整批拒
+    ]
+    with pytest.raises(DriverRepositoryError):
+        publish_drivers(repo_root, drafts)
+    assert not (repo_root / "DRIVERS.sha256").exists()
+    assert not (repo_root / "linkdata").exists()
+
+
+def test_publish_driver_records_pci_ids(tmp_path: Path, repo_root: Path) -> None:
+    package = _package(tmp_path)
+    result = publish_driver(repo_root, _draft(package, pci_ids=("1000:10e2",)))
+    assert result.manifest.pci_ids == ("1000:10e2",)
+    assert "pci_ids:" in result.manifest_path.read_text(encoding="utf-8")

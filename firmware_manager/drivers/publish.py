@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,7 +56,9 @@ class DriverDraft:
     package_name: str = ""
     #: 留空 = 按文件后缀（``.rpm`` / ``.deb``）。
     package_format: str = ""
-    #: 留空 = ``<vendor_key>-<os_key>-<version>``。
+    #: 支持的产品卡 PCI 身份（``vvvv:dddd`` / ``vvvv:dddd:svvv:sddd``）；空 = 不限卡。
+    pci_ids: tuple[str, ...] = ()
+    #: 留空 = ``<vendor_key>-<module>-<os_key>-<version>``。
     manifest_id: str = ""
 
 
@@ -101,6 +104,33 @@ def guess_driver_fields(file_name: str) -> tuple[str, str, str]:
     return name, version, arch
 
 
+#: 包文件名里的发行版标记 → ``os_key`` 的「族+版本」段。**必须与 ``osinfo.os_key`` 的产出
+#: 逐字一致**（``el8`` / ``ubuntu22.04`` / ``debian12`` / ``kylinv10`` / ``openeuler22``）。
+_OS_KEY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|[._\-+])(?:el|rhel|centos|rocky|alma(?:linux)?)(\d+)"), "el{v}"),
+    (re.compile(r"ubuntu[._\-]?(\d+\.\d+)"), "ubuntu{v}"),
+    (re.compile(r"(?:debian|\+deb)[._\-]?(\d+)"), "debian{v}"),
+    (re.compile(r"(?:^|[._\-+])(?:kylin|ky)v?(\d+)"), "kylinv{v}"),
+    (re.compile(r"openeuler[._\-]?(\d+)"), "openeuler{v}"),
+)
+
+
+def guess_os_key(file_name: str, arch: str = "") -> str:
+    """从包文件名猜 ``os_key``：``ps3stor-1.2.3-1.el8.x86_64.rpm`` → ``el8-x86_64``。
+
+    猜不出来返回空串（**不猜**）—— 由用户在表单/表格里填。``arch`` 留空则从文件名推。
+    """
+    stem = Path(file_name).stem.lower()
+    arch_part = (arch or guess_driver_fields(file_name)[2]).strip().lower()
+    if not arch_part:
+        return ""
+    for pattern, template in _OS_KEY_PATTERNS:
+        match = pattern.search(stem)
+        if match:
+            return f"{template.format(v=match.group(1))}-{arch_part}"
+    return ""
+
+
 def render_manifest(manifest: DriverManifest) -> str:
     """``driver.yaml`` 正文（键序固定、两格缩进；LF 落盘由调用方保证）。"""
     payload = manifest.model_dump(mode="json")
@@ -119,12 +149,18 @@ def _previous_package_name(manifest_path: Path) -> str:
     return old.package.file
 
 
-def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
-    """把一个驱动包入库：拷包 → 写 ``driver.yaml`` → 重建 ``DRIVERS.sha256`` → 体检。
+@dataclass(frozen=True, slots=True)
+class _Prepared:
+    """一条已通过全部校验、但还没落盘的入库任务。"""
 
-    :raises DriverRepositoryError: 输入不合法 / 仓库现状体检未过 / 落盘后体检未过。
-    """
-    root = Path(root)
+    manifest: DriverManifest
+    source: Path
+    target_dir: Path
+    manifest_path: Path
+    package_path: Path
+
+
+def _prepare(root: Path, draft: DriverDraft) -> _Prepared:
     source = Path(draft.package_file)
     if not source.is_file():
         msg = f"驱动包文件不存在：{source}"
@@ -155,7 +191,7 @@ def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
     version = draft.version.strip()
     package_name = draft.package_name.strip() or guess_driver_fields(source.name)[0]
     manifest_id = draft.manifest_id.strip() or f"{vendor_key}-{module}-{os_key}-{version}"
-    payload = {
+    payload: dict[str, object] = {
         "schema_version": 1,
         "id": manifest_id,
         "vendor": vendor,
@@ -170,11 +206,43 @@ def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
             "sha256": sha256_file(source),
         },
     }
+    pci_ids = tuple(draft.pci_ids)
+    if pci_ids:
+        payload["pci_ids"] = list(pci_ids)
     try:
         manifest = DriverManifest.model_validate(payload)
     except ValidationError as exc:
         msg = f"driver.yaml 校验未通过：{exc}"
         raise DriverRepositoryError(msg) from exc
+
+    # 四层布局：drivers/<vendor>/<module>/<os_key>/<version>/
+    target_dir = root / vendor_key / manifest.module / manifest.os_key / manifest.version
+    return _Prepared(
+        manifest=manifest,
+        source=source,
+        target_dir=target_dir,
+        manifest_path=target_dir / MANIFEST_FILE_NAME,
+        package_path=target_dir / manifest.package.file,
+    )
+
+
+def publish_drivers(root: Path, drafts: Sequence[DriverDraft]) -> tuple[DriverPublishResult, ...]:
+    """批量入库：**全量校验 → 逐条落盘 → 索引只重建一次 → 体检一次**。
+
+    :raises DriverRepositoryError: 任一输入不合法（此时一个字节都不落）/ 仓库现状脏 / 落盘后体检未过。
+    """
+    root = Path(root)
+    if not drafts:
+        msg = "没有要入库的驱动包"
+        raise DriverRepositoryError(msg)
+    prepared = [_prepare(root, draft) for draft in drafts]
+
+    seen: set[Path] = set()
+    for item in prepared:
+        if item.target_dir in seen:
+            msg = f"同一批次里目标目录重复：{item.target_dir}"
+            raise DriverRepositoryError(msg)
+        seen.add(item.target_dir)
 
     if (root / DRIVERS_INDEX_NAME).exists():
         problems = DriverRepository(root).verify()
@@ -183,17 +251,17 @@ def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
             msg = f"驱动仓库当前体检未通过，先修好再入库：\n  {detail}"
             raise DriverRepositoryError(msg)
 
-    target_dir = root / vendor_key / manifest.module / manifest.os_key / manifest.version
-    target_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = target_dir / MANIFEST_FILE_NAME
-    target_package = target_dir / manifest.package.file
-    overwritten = manifest_path.exists() or target_package.exists()
-    previous = _previous_package_name(manifest_path)
-    if source.resolve() != target_package.resolve():
-        shutil.copy2(source, target_package)
-    if previous and previous != manifest.package.file:
-        (target_dir / previous).unlink(missing_ok=True)
-    manifest_path.write_text(render_manifest(manifest), encoding="utf-8", newline="")
+    written: list[tuple[_Prepared, bool]] = []
+    for item in prepared:
+        item.target_dir.mkdir(parents=True, exist_ok=True)
+        overwritten = item.manifest_path.exists() or item.package_path.exists()
+        previous = _previous_package_name(item.manifest_path)
+        if item.source.resolve() != item.package_path.resolve():
+            shutil.copy2(item.source, item.package_path)
+        if previous and previous != item.manifest.package.file:
+            (item.target_dir / previous).unlink(missing_ok=True)
+        item.manifest_path.write_text(render_manifest(item.manifest), encoding="utf-8", newline="")
+        written.append((item, overwritten))
 
     entries = write_driver_index(root)
     problems = DriverRepository(root).verify()
@@ -201,11 +269,19 @@ def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
         detail = "；".join(problems)
         msg = f"入库后驱动仓库体检未通过：{detail}"
         raise DriverRepositoryError(msg)
-    return DriverPublishResult(
-        manifest_path=manifest_path,
-        package_path=target_package,
-        index_path=root / DRIVERS_INDEX_NAME,
-        index_entries=entries,
-        manifest=manifest,
-        overwritten=overwritten,
+    return tuple(
+        DriverPublishResult(
+            manifest_path=item.manifest_path,
+            package_path=item.package_path,
+            index_path=root / DRIVERS_INDEX_NAME,
+            index_entries=entries,
+            manifest=item.manifest,
+            overwritten=overwritten,
+        )
+        for item, overwritten in written
     )
+
+
+def publish_driver(root: Path, draft: DriverDraft) -> DriverPublishResult:
+    """单包入库 = 批量的特例（保留旧签名，界面与既有调用方不用改）。"""
+    return publish_drivers(root, (draft,))[0]

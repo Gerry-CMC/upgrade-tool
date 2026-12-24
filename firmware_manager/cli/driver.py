@@ -379,50 +379,77 @@ def driver_install(
 
 @driver.command(
     name="upload",
-    help="把本地 rpm/deb 驱动包入库：建目录 → 写 driver.yaml → 重建 DRIVERS.sha256。",
+    help="把本地 rpm/deb 驱动包批量入库（可一次多个 OS 版本）：建目录 → 写 driver.yaml → 重建 DRIVERS.sha256。",
 )
 @drivers_option
 @click.option(
     "--package",
-    "package_file",
+    "package_files",
     required=True,
+    multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="要入库的 .rpm / .deb 文件",
+    help="要入库的 .rpm / .deb（可重复；版本 / OS 键缺省按每个包的文件名推断）",
 )
 @click.option("--vendor", "vendor", required=True, help="厂商（大小写随便，目录用小写）")
-@click.option("--os-key", "os_key", required=True, help="OS 键（如 el8-x86_64），必须以 -<arch> 结尾")
-@click.option("--version", "driver_version", required=True, help="驱动版本（= 模块 version 字段）")
 @click.option("--module", "module", required=True, help="内核模块名（modinfo 查的那个，如 ps3stor）")
-@click.option("--name", "package_name", default="", help="包名（缺省按文件文件名推导）")
+@click.option("--os-key", "os_key", default="", help="统一指定 OS 键（缺省按每个包文件名推断）")
+@click.option(
+    "--version", "driver_version", default="", help="统一指定驱动版本（缺省按每个包文件名推断）"
+)
+@click.option(
+    "--pci-id",
+    "pci_ids",
+    multiple=True,
+    help="支持的产品卡 PCI 身份，可重复：1000:10e2 或 1000:10e2:1000:4010（缺省 = 不限卡）",
+)
+@click.option("--name", "package_name", default="", help="包名（缺省按每个包文件名推导）")
 def driver_upload(
     drivers_root: Path,
-    package_file: Path,
+    package_files: tuple[Path, ...],
     vendor: str,
+    module: str,
     os_key: str,
     driver_version: str,
-    module: str,
+    pci_ids: tuple[str, ...],
     package_name: str,
 ) -> None:
     """本地包入库（纯文件操作，不需要 inventory / 主机 / SSH）。"""
-    from ..drivers.publish import DriverDraft, publish_driver
+    from ..drivers.publish import DriverDraft, guess_driver_fields, guess_os_key, publish_drivers
 
-    draft = DriverDraft(
-        vendor=vendor,
-        module=module,
-        version=driver_version,
-        os_key=os_key,
-        package_file=package_file,
-        package_name=package_name,
-    )
+    drafts: list[DriverDraft] = []
+    missing: list[str] = []
+    for path in package_files:
+        _name, guessed_version, arch = guess_driver_fields(path.name)
+        key = os_key.strip().lower() or guess_os_key(path.name, arch)
+        version = driver_version.strip() or guessed_version
+        if not key or not version:
+            missing.append(path.name)
+            continue
+        drafts.append(
+            DriverDraft(
+                vendor=vendor,
+                module=module,
+                version=version,
+                os_key=key,
+                package_file=path,
+                package_name=package_name,
+                pci_ids=tuple(pci_ids),
+            )
+        )
+    if missing:
+        raise click.ClickException(
+            "这些包推不出 OS 键或版本，请用 --os-key / --version 指定或改名：" + ", ".join(missing)
+        )
     try:
-        result = publish_driver(drivers_root, draft)
+        results = publish_drivers(drivers_root, drafts)
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(f"已入库：{result.manifest_path}")
-    click.echo(f"包：{result.package_path}")
-    click.echo(f"索引：{result.index_path}（{result.index_entries} 条）")
-    if result.overwritten:
-        click.echo("（同名版本已覆盖）")
+    for result in results:
+        click.echo(f"已入库：{result.manifest_path}")
+        click.echo(f"包：{result.package_path}")
+        click.echo(f"索引：{result.index_path}（{result.index_entries} 条）")
+        if result.overwritten:
+            click.echo("（同名版本已覆盖）")
 
 
 __all__ = ["driver"]

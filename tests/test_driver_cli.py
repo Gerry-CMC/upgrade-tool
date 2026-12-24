@@ -429,3 +429,36 @@ def test_install_has_no_version_option() -> None:
     assert result.exit_code == 0
     assert "--matrix" in result.output
     assert "--version" not in result.output
+
+
+def test_driver_upload_accepts_multiple_packages_with_guessed_os_key(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    el8 = tmp_path / "ps3stor-1.2.3-1.el8.x86_64.rpm"
+    el9 = tmp_path / "ps3stor-1.2.3-1.el9.x86_64.rpm"
+    el8.write_bytes(b"FAKE-RPM-8")
+    el9.write_bytes(b"FAKE-RPM-9")
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "upload",
+            "--drivers",
+            str(root),
+            "--package",
+            str(el8),
+            "--package",
+            str(el9),
+            "--vendor",
+            "Linkdata",
+            "--module",
+            "ps3stor",
+            "--pci-id",
+            "1000:10e2",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.count("已入库") == 2
+    assert DriverRepository(root).verify() == ()
+    base = root / "linkdata" / "ps3stor"
+    assert (base / "el8-x86_64" / "1.2.3" / "driver.yaml").is_file()
+    assert (base / "el9-x86_64" / "1.2.3" / "driver.yaml").is_file()
