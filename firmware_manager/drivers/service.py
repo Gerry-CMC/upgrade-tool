@@ -13,7 +13,7 @@ PCI 地址来源（判「卡下系统」要用）：固件 ``scan`` 已入库的
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Final
@@ -25,9 +25,9 @@ from ..identity import short_controller_host
 from ..paths import Layout
 from ..transport.executor import RemoteExecutor
 from ..transport.ssh import SSHManager
-from .planner import DriverPlanEntry, plan_entry
 from .probe import HostProbe, probe_host
 from .repository import DriverRepository
+from .targets import DriverTargetSpec
 
 #: 驱动任务 ID 前缀（与固件 ``JOB-`` 分开：日志目录 ``logs/DRV-…`` 一眼看出是驱动任务）。
 DRIVER_JOB_ID_PREFIX: Final[str] = "DRV"
@@ -47,7 +47,9 @@ def build_driver_job_id(
     )
 
 
-def next_driver_job_seq(existing: Iterable[str], *, controller_host: str, created_at: datetime) -> int:
+def next_driver_job_seq(
+    existing: Iterable[str], *, controller_host: str, created_at: datetime
+) -> int:
     """同一秒内重复调用时序号进位（与 :func:`~firmware_manager.identity.next_job_seq` 同口径）。"""
     prefix = (
         f"{DRIVER_JOB_ID_PREFIX}-"
@@ -71,7 +73,9 @@ def new_driver_job_id(
     """按 ``<workspace>/logs/`` 现有 ``DRV-*`` 目录算下一个任务 ID（同秒不撞号）。"""
     when = created_at or datetime.now(timezone.utc)
     logs = layout.root / "logs"
-    existing = [path.name for path in logs.glob(f"{DRIVER_JOB_ID_PREFIX}-*")] if logs.is_dir() else []
+    existing = (
+        [path.name for path in logs.glob(f"{DRIVER_JOB_ID_PREFIX}-*")] if logs.is_dir() else []
+    )
     seq = next_driver_job_seq(existing, controller_host=controller_host, created_at=when)
     return build_driver_job_id(controller_host, created_at=when, seq=seq)
 
@@ -94,13 +98,15 @@ def vendor_pci_addresses(devices: Sequence[Device], vendor: str) -> tuple[str, .
     return tuple(sorted(set(rows)))
 
 
-def modules_for(repository: DriverRepository, vendors: Sequence[str] | None = None) -> tuple[str, ...]:
-    """仓库里要探测的模块名（探针只问这些模块的版本/加载状态）。"""
-    wanted = {v.strip().lower() for v in (vendors or ()) if v and v.strip()}
+def modules_for_specs(
+    repository: DriverRepository, specs: Sequence[DriverTargetSpec]
+) -> tuple[str, ...]:
+    """本次要探测的模块名（矩阵里点名的那些；只问它们的版本/加载状态）。"""
+    wanted = {(spec.vendor, spec.module) for spec in specs}
     modules = {
         candidate.manifest.module
         for candidate in repository.load_all()
-        if not wanted or candidate.manifest.vendor_key in wanted
+        if (candidate.manifest.vendor_key, candidate.manifest.module) in wanted
     }
     return tuple(sorted(modules))
 
@@ -135,41 +141,33 @@ def probe_hosts(
     workers = max(1, min(settings.execution.max_hosts, len(hosts)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_probe_one, host, modules=modules, settings=settings): host.id for host in hosts
+            pool.submit(_probe_one, host, modules=modules, settings=settings): host.id
+            for host in hosts
         }
         return {host_id: future.result() for future, host_id in futures.items()}
 
 
-def plan_hosts(
+def pci_by_host(
     hosts: Sequence[Host],
-    *,
-    vendor: str,
-    repository: DriverRepository,
-    probes: Mapping[str, HostProbe | None],
-    pci_by_host: Mapping[str, tuple[str, ...] | None],
-    explicit_version: str | None = None,
-) -> tuple[DriverPlanEntry, ...]:
-    """逐主机出计划条目（顺序与 ``hosts`` 一致；缺失的探针/PCI 一律按未知处理）。"""
-    return tuple(
-        plan_entry(
-            probes.get(host.id),
-            host_id=host.id,
-            vendor=vendor,
-            repository=repository,
-            explicit_version=explicit_version,
-            host_pci=pci_by_host.get(host.id),
-        )
+    vendors: Sequence[str],
+    devices_of: Callable[[str], Sequence[Device]],
+) -> dict[tuple[str, str], tuple[str, ...] | None]:
+    """``(host_id, vendor) → 该厂商卡的 PCI 地址``；CLI scan / CLI install / GUI worker 三处共用。"""
+    keys = sorted({vendor.strip().lower() for vendor in vendors if vendor and vendor.strip()})
+    return {
+        (host.id, vendor): vendor_pci_addresses(devices_of(host.id), vendor)
         for host in hosts
-    )
+        for vendor in keys
+    }
 
 
 __all__ = [
     "DRIVER_JOB_ID_PREFIX",
     "build_driver_job_id",
-    "modules_for",
+    "modules_for_specs",
     "new_driver_job_id",
     "next_driver_job_seq",
-    "plan_hosts",
+    "pci_by_host",
     "probe_hosts",
     "vendor_pci_addresses",
 ]

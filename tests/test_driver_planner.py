@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from firmware_manager.drivers.models import DriverCode
-from firmware_manager.drivers.planner import DriverPlanEntry, plan_entry
+from firmware_manager.drivers.planner import DriverPlanEntry, plan_entry, plan_matrix
 from firmware_manager.drivers.probe import HostProbe
 from firmware_manager.drivers.repository import (
     DriverRepository,
@@ -79,6 +80,7 @@ def _plan(probe: HostProbe | None, repo: DriverRepository, **kwargs: object) -> 
         probe,
         host_id="srv-001",
         vendor="linkdata",
+        module="ps3stor",
         repository=repo,
         host_pci=("0000:41:00.0",),
         **kwargs,  # type: ignore[arg-type]
@@ -122,6 +124,7 @@ def test_unknown_card_pci_blocks(repo: DriverRepository) -> None:
         _probe(),
         host_id="srv-001",
         vendor="linkdata",
+        module="ps3stor",
         repository=repo,
         host_pci=None,
     )
@@ -134,6 +137,7 @@ def test_system_on_card_is_blocked(repo: DriverRepository) -> None:
         _probe(boot_bdfs=("0000:41:00.0",)),
         host_id="srv-001",
         vendor="linkdata",
+        module="ps3stor",
         repository=repo,
         host_pci=("0000:41:00.0", "0000:81:00.0"),
     )
@@ -170,7 +174,9 @@ def test_explicit_version_pins_the_package(tmp_path: Path) -> None:
     _add_package(root, version="2.0.0.105")
     write_driver_index(root)
     repo = DriverRepository(root)
-    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.90"}), repo, explicit_version="2.0.0.105")
+    entry = _plan(
+        _probe(module_versions={"ps3stor": "2.0.0.90"}), repo, explicit_version="2.0.0.105"
+    )
     assert entry.action == "INSTALL" and entry.target_version == "2.0.0.105"
 
     missing = _plan(_probe(), repo, explicit_version="9.9.9")
@@ -190,7 +196,41 @@ def test_vendor_is_case_insensitive(repo: DriverRepository) -> None:
         _probe(),
         host_id="srv-001",
         vendor="Linkdata",
+        module="ps3stor",
         repository=repo,
         host_pci=("0000:41:00.0",),
     )
     assert entry.action == "INSTALL"
+
+
+def test_plan_entry_records_module_and_task_key(repo: DriverRepository) -> None:
+    entry = _plan(_probe(), repo)
+    assert entry.module == "ps3stor"
+    assert entry.task_key == ("srv-001", "linkdata", "ps3stor")
+
+
+def test_plan_matrix_expands_specs_then_hosts(repo: DriverRepository) -> None:
+    from firmware_manager.drivers.targets import DriverTargetSpec
+
+    hosts = [SimpleNamespace(id="srv-001"), SimpleNamespace(id="srv-002")]
+    specs = (
+        DriverTargetSpec(vendor="linkdata", module="ps3stor"),
+        DriverTargetSpec(vendor="linkdata", module="ps3stor", targets={"el8-x86_64": "2.0.0.105"}),
+    )
+    probe = _probe()
+    entries = plan_matrix(
+        hosts,
+        specs=specs,
+        repository=repo,
+        probes={"srv-001": probe, "srv-002": probe},
+        pci_by={
+            ("srv-001", "linkdata"): ("0000:41:00.0",),
+            ("srv-002", "linkdata"): ("0000:41:00.0",),
+        },
+    )
+    assert [(e.host_id, e.module, e.target_version) for e in entries] == [
+        ("srv-001", "ps3stor", "2.0.0.105"),
+        ("srv-002", "ps3stor", "2.0.0.105"),
+        ("srv-001", "ps3stor", "2.0.0.105"),
+        ("srv-002", "ps3stor", "2.0.0.105"),
+    ]

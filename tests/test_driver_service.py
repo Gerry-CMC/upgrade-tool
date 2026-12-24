@@ -16,9 +16,9 @@ from firmware_manager.drivers.models import DriverCode
 from firmware_manager.drivers.repository import DriverRepository, write_driver_index
 from firmware_manager.drivers.service import (
     build_driver_job_id,
-    modules_for,
+    modules_for_specs,
     next_driver_job_seq,
-    plan_hosts,
+    pci_by_host,
     vendor_pci_addresses,
 )
 from firmware_manager.hashing import sha256_bytes
@@ -109,21 +109,31 @@ def test_vendor_pci_is_none_when_devices_have_no_address() -> None:
     assert vendor_pci_addresses(devices, "linkdata") is None
 
 
-# ---------------- modules_for ---------------- #
-def test_modules_for_returns_vendor_modules(repo: DriverRepository) -> None:
-    assert modules_for(repo, ["linkdata"]) == ("ps3stor",)
-    assert modules_for(repo) == ("mpt3sas", "ps3stor")
+# ---------------- modules_for_specs ---------------- #
+def test_modules_for_specs_returns_only_matrix_modules(repo: DriverRepository) -> None:
+    from firmware_manager.drivers.targets import DriverTargetSpec
+
+    both = (
+        DriverTargetSpec(vendor="linkdata", module="ps3stor"),
+        DriverTargetSpec(vendor="broadcom", module="mpt3sas"),
+    )
+    assert modules_for_specs(repo, both) == ("mpt3sas", "ps3stor")
+    only = (DriverTargetSpec(vendor="linkdata", module="ps3stor"),)
+    assert modules_for_specs(repo, only) == ("ps3stor",)
 
 
-# ---------------- plan_hosts ---------------- #
-def test_plan_hosts_preserves_host_order_and_blocks_unknown(repo: DriverRepository) -> None:
+# ---------------- plan_matrix ---------------- #
+def test_plan_matrix_preserves_host_order_and_blocks_unknown(repo: DriverRepository) -> None:
+    from firmware_manager.drivers.planner import plan_matrix
+    from firmware_manager.drivers.targets import DriverTargetSpec
+
     hosts = [_host("srv-001"), _host("srv-002")]
-    entries = plan_hosts(
+    entries = plan_matrix(
         hosts,
-        vendor="linkdata",
+        specs=(DriverTargetSpec(vendor="linkdata", module="ps3stor"),),
         repository=repo,
         probes={"srv-001": None},
-        pci_by_host={"srv-001": ("0000:41:00.0",)},
+        pci_by={("srv-001", "linkdata"): ("0000:41:00.0",)},
     )
     assert [e.host_id for e in entries] == ["srv-001", "srv-002"]
     assert entries[0].code is DriverCode.HOST_PROBE_FAILED
@@ -131,8 +141,10 @@ def test_plan_hosts_preserves_host_order_and_blocks_unknown(repo: DriverReposito
     assert entries[1].code is DriverCode.HOST_PROBE_FAILED
 
 
-def test_plan_hosts_blocks_when_pci_unknown(repo: DriverRepository) -> None:
+def test_plan_matrix_blocks_when_pci_unknown(repo: DriverRepository) -> None:
+    from firmware_manager.drivers.planner import plan_matrix
     from firmware_manager.drivers.probe import HostProbe
+    from firmware_manager.drivers.targets import DriverTargetSpec
 
     probe = HostProbe(
         host_id="srv-001",
@@ -146,14 +158,26 @@ def test_plan_hosts_blocks_when_pci_unknown(repo: DriverRepository) -> None:
         boot_bdfs=("0000:00:1f.2",),
         boot_state_known=True,
     )
-    entries = plan_hosts(
+    entries = plan_matrix(
         [_host("srv-001")],
-        vendor="linkdata",
+        specs=(DriverTargetSpec(vendor="linkdata", module="ps3stor"),),
         repository=repo,
         probes={"srv-001": probe},
-        pci_by_host={},
+        pci_by={},
     )
     assert (entries[0].action, entries[0].code) == ("SKIP", DriverCode.BOOT_STATE_UNKNOWN)
+
+
+def test_pci_by_host_keys_by_host_and_vendor() -> None:
+    hosts = [_host("srv-001"), _host("srv-002")]
+    devices = {
+        "srv-001": [_device("srv-001", "Linkdata", "0000:41:00.0")],
+        "srv-002": [],
+    }
+    pci = pci_by_host(hosts, ("Linkdata", "broadcom"), lambda host_id: devices[host_id])
+    assert pci[("srv-001", "linkdata")] == ("0000:41:00.0",)
+    assert pci[("srv-001", "broadcom")] is None
+    assert pci[("srv-002", "linkdata")] is None
 
 
 # ---------------- probe_hosts ---------------- #
@@ -202,9 +226,7 @@ def test_probe_hosts_returns_probe_and_none_on_connect_failure(
 
     monkeypatch.setattr(service, "SSHManager", _FakeSSH)
     monkeypatch.setattr(service, "RemoteExecutor", _FakeExecutor)
-    probes = service.probe_hosts(
-        [_host("srv-001")], modules=("ps3stor",), settings=Settings()
-    )
+    probes = service.probe_hosts([_host("srv-001")], modules=("ps3stor",), settings=Settings())
     probe = probes["srv-001"]
     assert probe is not None
     assert probe.os_key == "el8-x86_64"
@@ -212,9 +234,7 @@ def test_probe_hosts_returns_probe_and_none_on_connect_failure(
 
     _FakeSSH.ok = False
     try:
-        probes = service.probe_hosts(
-            [_host("srv-002")], modules=("ps3stor",), settings=Settings()
-        )
+        probes = service.probe_hosts([_host("srv-002")], modules=("ps3stor",), settings=Settings())
     finally:
         _FakeSSH.ok = True
     assert probes["srv-002"] is None

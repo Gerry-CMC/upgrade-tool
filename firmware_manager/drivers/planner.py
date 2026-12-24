@@ -1,4 +1,4 @@
-"""主机级驱动任务规划（纯函数：探针 + 仓库 → 每条主机的动作/阻断码）。
+"""主机级驱动任务规划（纯函数：探针 + 仓库 → 每条 (主机 × 驱动) 的动作/阻断码）。
 
 **判定顺序即契约**（改顺序 = 改语义）：探针失败 → OS 无包 → 包格式不符 → 启动盘未知 →
 卡下系统 → 已达标 → 未安装 / 可升级 → 降级阻断。逐条理由：
@@ -13,14 +13,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from ..versioning import version_compare
 from .models import DRIVER_CODE_LABELS, DriverCode
 from .probe import HostProbe
 from .repository import DriverRepository
+
+if TYPE_CHECKING:  # pragma: no cover - 仅类型
+    from ..core.models.host import Host
+    from .targets import DriverTargetSpec
 
 #: 计划动作取值（与 ``DriverTaskResult`` 区分：这里只有计划期三态）。
 ACTION_INSTALL: Final[str] = "INSTALL"
@@ -30,7 +35,7 @@ ACTION_SKIP: Final[str] = "SKIP"
 
 @dataclass(frozen=True, slots=True)
 class DriverPlanEntry:
-    """一条主机级驱动任务（每主机 × 每厂商 一条）。"""
+    """一条主机级驱动任务（每主机 × 每驱动一条）。"""
 
     host_id: str
     vendor: str
@@ -42,9 +47,10 @@ class DriverPlanEntry:
     target_version: str | None
     package_path: Path | None
     driver_id: str | None
+    #: 内核模块名（小写）—— 结果键 ``task_key`` 的一维，也是 ``modinfo`` 的参数。
+    module: str
     #: 下面三个字段让计划条目**自包含**（``--dry-run`` 落盘的 plan.json 可直接回放）：
     #: 执行器不必回头再读一遍仓库，也不需要知道仓库路径。
-    module: str | None = None
     package_format: str | None = None
     package_sha256: str | None = None
 
@@ -56,6 +62,11 @@ class DriverPlanEntry:
     def executable(self) -> bool:
         return self.action == ACTION_INSTALL
 
+    @property
+    def task_key(self) -> tuple[str, str, str]:
+        """结果唯一键：一台主机上可能同时有多个驱动（不同厂商/模块），不能只用 host_id。"""
+        return (self.host_id, self.vendor, self.module)
+
 
 def _label(code: DriverCode) -> str:
     return DRIVER_CODE_LABELS.get(code, code.value)
@@ -64,6 +75,7 @@ def _label(code: DriverCode) -> str:
 def _skip(
     host_id: str,
     vendor: str,
+    module: str,
     code: DriverCode,
     reason: str,
     *,
@@ -74,6 +86,7 @@ def _skip(
     return DriverPlanEntry(
         host_id=host_id,
         vendor=vendor,
+        module=module,
         action=ACTION_SKIP,
         code=code,
         reason=reason,
@@ -90,11 +103,12 @@ def plan_entry(
     *,
     host_id: str,
     vendor: str,
+    module: str,
     repository: DriverRepository,
     explicit_version: str | None = None,
     host_pci: tuple[str, ...] | None = None,
 ) -> DriverPlanEntry:
-    """一台主机 × 一个厂商 → 一条 :class:`DriverPlanEntry`。
+    """一台主机 × 一个驱动（vendor + module）→ 一条 :class:`DriverPlanEntry`。
 
     ``host_pci`` 是该厂商卡在这台主机上的 PCI 地址集合（``dddd:bb:dd.f`` 小写）；
     与 ``probe.boot_bdfs`` 有交集即判「卡下系统」。
@@ -102,10 +116,12 @@ def plan_entry(
     按 fail-closed 口径阻断 —— 不能因为查不到卡就把启动盘归属检查当成通过。
     """
     vendor_key = (vendor or "").strip().lower()
+    module_key = (module or "").strip().lower()
     if probe is None:
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.HOST_PROBE_FAILED,
             "主机探针失败（SSH 不可达或探测命令全部失败）",
         )
@@ -115,17 +131,21 @@ def plan_entry(
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.OS_UNSUPPORTED,
             "读不到目标机 OS 身份（/etc/os-release 或 uname 失败），无法确定驱动包",
         )
 
-    candidate = repository.select(vendor=vendor_key, os_key=os_key, version=explicit_version)
+    candidate = repository.select(
+        vendor=vendor_key, module=module_key, os_key=os_key, version=explicit_version
+    )
     if candidate is None:
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.PACKAGE_NOT_FOUND,
-            f"驱动仓库没有 {vendor_key} 在 {os_key} 下的驱动包"
+            f"驱动仓库没有 {vendor_key}/{module_key} 在 {os_key} 下的驱动包"
             + (f"（点名版本 {explicit_version}）" if explicit_version else ""),
             os_key=os_key,
         )
@@ -137,6 +157,7 @@ def plan_entry(
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.PACKAGE_FORMAT_MISMATCH,
             f"驱动包格式 {manifest.package.format} 与目标机包管理器"
             f"（{probe.pkg_manager or '未探测到'}）不符",
@@ -149,6 +170,7 @@ def plan_entry(
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.BOOT_STATE_UNKNOWN,
             "读不到启动盘所属控制器（lsblk 失败或输出为空），无法排除卡下系统",
             os_key=os_key,
@@ -160,6 +182,7 @@ def plan_entry(
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.BOOT_STATE_UNKNOWN,
             f"数据库里没有该主机 {vendor_key} 卡的 PCI 地址（请先执行 fwmanager scan 发现设备），"
             "无法排除卡下系统",
@@ -174,6 +197,7 @@ def plan_entry(
         return _skip(
             host_id,
             vendor_key,
+            module_key,
             DriverCode.SYSTEM_ON_CARD,
             f"操作系统所在磁盘挂在受管卡下（启动盘 BDF：{', '.join(sorted(boot & cards))}），"
             "按安全口径阻断驱动安装",
@@ -208,6 +232,7 @@ def plan_entry(
             return _skip(
                 host_id,
                 vendor_key,
+                module_key,
                 DriverCode.DOWNGRADE_NOT_SUPPORTED,
                 f"已安装版本 {installed} 高于目标版本 {manifest.version}（本功能不做降级）",
                 os_key=os_key,
@@ -234,3 +259,44 @@ def plan_entry(
         package_format=manifest.package.format,
         package_sha256=manifest.package.sha256,
     )
+
+
+def plan_matrix(
+    hosts: Sequence[Host],
+    *,
+    specs: Sequence[DriverTargetSpec],
+    repository: DriverRepository,
+    probes: Mapping[str, HostProbe | None],
+    pci_by: Mapping[tuple[str, str], tuple[str, ...] | None],
+) -> tuple[DriverPlanEntry, ...]:
+    """外层按矩阵 ``specs`` 顺序、内层按 ``hosts`` 顺序展开计划条目。
+
+    ``pci_by`` 的键是 ``(host_id, vendor)``（同一台主机上不同厂商的卡各自一组 PCI 地址）；
+    探针缺失 / PCI 缺失一律按未知处理（fail-closed 在 :func:`plan_entry` 里）。
+    """
+    entries: list[DriverPlanEntry] = []
+    for spec in specs:
+        for host in hosts:
+            probe = probes.get(host.id)
+            entries.append(
+                plan_entry(
+                    probe,
+                    host_id=host.id,
+                    vendor=spec.vendor,
+                    module=spec.module,
+                    repository=repository,
+                    explicit_version=spec.version_for(probe.os_key) if probe is not None else None,
+                    host_pci=pci_by.get((host.id, spec.vendor)),
+                )
+            )
+    return tuple(entries)
+
+
+__all__ = [
+    "ACTION_INSTALL",
+    "ACTION_SKIP",
+    "ACTION_UP_TO_DATE",
+    "DriverPlanEntry",
+    "plan_entry",
+    "plan_matrix",
+]
