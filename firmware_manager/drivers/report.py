@@ -1,4 +1,4 @@
-"""驱动任务结果落盘：``result.json`` + ``summary.csv`` + 每主机 ``<host_id>.log``。
+"""驱动任务结果落盘：``result.json`` + ``summary.csv`` + 每任务 ``<host_id>__<vendor>_<module>.log``。
 
 守恒口径（与固件报告同一思路）：**结果条数 == 计划条目数**，缺一条就不写盘
 （:class:`DriverJobResult` 本来就是逐条映射，这里再断言一次防"悄悄丢主机"）。
@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # pragma: no cover - 仅类型
 CSV_HEADER: tuple[str, ...] = (
     "host_id",
     "vendor",
+    "module",
     "action",
     "installed_version",
     "target_version",
@@ -38,12 +39,13 @@ def write_summary(result: DriverJobResult, layout: Layout) -> Path:
 
     payload = {
         "driver_job_id": result.job_id,
-        "vendor": result.vendor,
+        "vendors": list(result.vendors),
         "task_count": len(result.tasks),
         "tasks": [
             {
                 "host_id": task.host_id,
                 "vendor": task.vendor,
+                "module": task.module,
                 "action": task.action,
                 "result": task.result,
                 "code": task.code.value if task.code is not None else None,
@@ -69,6 +71,7 @@ def write_summary(result: DriverJobResult, layout: Layout) -> Path:
                 (
                     task.host_id,
                     task.vendor,
+                    task.module,
                     task.action,
                     task.installed_version or "",
                     task.target_version or "",

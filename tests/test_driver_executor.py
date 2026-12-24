@@ -47,11 +47,14 @@ def _entry(
     code: DriverCode | None = None,
     pkg: Path | None = None,
     sha: str | None = None,
+    vendor: str = "linkdata",
+    module: str = "ps3stor",
+    driver_id: str = "linkdata-ps3stor",
 ) -> DriverPlanEntry:
     package = pkg or Path(__file__)  # 只要是个存在的文件；上传走假 SFTP
     return DriverPlanEntry(
         host_id=host_id,
-        vendor="linkdata",
+        vendor=vendor,
         action=action,
         code=code,
         reason="测试",
@@ -59,8 +62,8 @@ def _entry(
         installed_version="2.0.0.90",
         target_version="2.0.0.105",
         package_path=package if action == ACTION_INSTALL else None,
-        driver_id="linkdata-ps3stor",
-        module="ps3stor",
+        driver_id=driver_id,
+        module=module,
         package_format="rpm",
         package_sha256=sha or sha256_bytes(b"x"),
     )
@@ -254,7 +257,7 @@ def test_summary_files_are_written_and_conserved(wired, tmp_path: Path) -> None:
     assert len(payload["tasks"]) == len(entries)
     csv_lines = (job_dir / "summary.csv").read_text(encoding="utf-8").strip().splitlines()
     assert len(csv_lines) == len(entries) + 1  # 表头 + 每主机一行
-    assert (job_dir / "srv-001.log").is_file()
+    assert (job_dir / "srv-001__linkdata_ps3stor.log").is_file()
 
 
 def test_parallel_hosts_respect_max_hosts(wired) -> None:
@@ -286,3 +289,43 @@ def test_commands_module_is_used_for_install_string(wired) -> None:
     assert commands.INSTALL_RPM.split("{package}")[0] in _FakeRemoteExecutor.calls[-1] or any(
         "--nodeps" in c for c in _FakeRemoteExecutor.calls
     )
+
+
+def test_two_drivers_on_same_host_run_serially_and_both_recorded(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    entries = [
+        _entry(host_id="srv-001", module="ps3stor", driver_id="linkdata-ps3stor"),
+        _entry(
+            host_id="srv-001",
+            module="mpt3sas",
+            vendor="broadcom",
+            driver_id="broadcom-mpt3sas",
+            pkg=Path("mpt3sas-45.0.0.1.rpm"),
+        ),
+    ]
+    job = _run(entries, {"srv-001": _host("srv-001")}, settings, layout)
+    assert [t.result for t in job.tasks] == [RESULT_INSTALLED, RESULT_INSTALLED]
+    assert [t.module for t in job.tasks] == ["ps3stor", "mpt3sas"]
+    assert job.vendors == ("broadcom", "linkdata")
+    job_dir = layout.job_dir(job.job_id)
+    assert (job_dir / "srv-001__linkdata_ps3stor.log").is_file()
+    assert (job_dir / "srv-001__broadcom_mpt3sas.log").is_file()
+    # 同主机串行：第一个驱动的 lsmod 校验必须发生在第二个驱动的安装命令之前
+    calls = _FakeRemoteExecutor.calls
+    first_lsmod = next(i for i, cmd in enumerate(calls) if "lsmod" in cmd)
+    installs = [i for i, cmd in enumerate(calls) if "--nodeps" in cmd]
+    assert len(installs) == 2
+    assert first_lsmod < installs[-1]
+
+
+def test_summary_files_carry_module_and_vendors(wired, tmp_path: Path) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    job = _run([_entry()], {"srv-001": _host("srv-001")}, settings, layout)
+    job_dir = layout.job_dir(job.job_id)
+    payload = json.loads((job_dir / "result.json").read_text(encoding="utf-8"))
+    assert payload["vendors"] == ["linkdata"]
+    assert payload["tasks"][0]["module"] == "ps3stor"
+    lines = (job_dir / "summary.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("host_id,vendor,module,")

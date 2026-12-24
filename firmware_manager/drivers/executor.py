@@ -9,7 +9,7 @@
   提权前缀只取 ``SSHManager.privilege_prefix()``（固定 ``sudo -n``）；
 * **不自动重启**（D9）：结果里带 ``reboot_required=True``，重启由操作员决定。
 
-每条远端命令都记进 ``<job_dir>/<host_id>.log``，行首带阶段名
+每条远端命令都记进 ``<job_dir>/<host_id>__<vendor>_<module>.log``，行首带阶段名
 （探针 / 上传 / 安装 / 校验）—— 「只读命令被阶段名盖住」是既有工程踩过的坑
 （``TaskStage.PRE_FLASH`` 的由来），这里从一开始就把阶段写清。
 """
@@ -59,6 +59,7 @@ class DriverTaskResult:
 
     host_id: str
     vendor: str
+    module: str
     action: str
     result: str
     code: DriverCode | None
@@ -71,10 +72,10 @@ class DriverTaskResult:
 
 @dataclass(frozen=True, slots=True)
 class DriverJobResult:
-    """一次 ``driver install`` 的全部结果（逐主机一条，顺序与计划一致）。"""
+    """一次 ``driver install`` 的全部结果（逐 (主机 × 驱动) 一条，顺序与计划一致）。"""
 
     job_id: str
-    vendor: str
+    vendors: tuple[str, ...]
     tasks: tuple[DriverTaskResult, ...]
 
     @property
@@ -120,6 +121,7 @@ def _skip_result(entry: DriverPlanEntry) -> DriverTaskResult:
     return DriverTaskResult(
         host_id=entry.host_id,
         vendor=entry.vendor,
+        module=entry.module,
         action=entry.action,
         result=result,
         code=entry.code,
@@ -137,6 +139,7 @@ def _fail(
     return DriverTaskResult(
         host_id=entry.host_id,
         vendor=entry.vendor,
+        module=entry.module,
         action=entry.action,
         result=RESULT_FAILED,
         code=code,
@@ -244,6 +247,7 @@ def _install_one(
         return DriverTaskResult(
             host_id=entry.host_id,
             vendor=entry.vendor,
+            module=entry.module,
             action=entry.action,
             result=RESULT_INSTALLED,
             code=None,
@@ -261,6 +265,27 @@ def _install_one(
             ssh.close()
 
 
+def _install_host(
+    host_id: str,
+    entries: Sequence[DriverPlanEntry],
+    *,
+    host: Host | None,
+    settings: Settings,
+    layout: Layout,
+    job_id: str,
+) -> tuple[DriverTaskResult, ...]:
+    """一台主机上的多个驱动任务**串行**（同机并发跑两个 rpm/dpkg 会抢包管理器锁）。"""
+    job_dir = layout.job_dir(job_id)
+    tasks: list[DriverTaskResult] = []
+    for entry in entries:
+        log_name = f"{assert_path_safe(host_id, 'host_id')}__{entry.vendor}_{entry.module}.log"
+        journal = _Journal(job_dir / log_name, host_id)
+        tasks.append(
+            _install_one(entry, host, settings=settings, layout=layout, job_id=job_id, journal=journal)
+        )
+    return tuple(tasks)
+
+
 def run_driver_job(
     *,
     job_id: str,
@@ -269,47 +294,49 @@ def run_driver_job(
     settings: Settings,
     layout: Layout,
 ) -> DriverJobResult:
-    """按计划条目并发执行；返回结果并落盘（``result.json`` / ``summary.csv`` / 每主机日志）。"""
+    """按计划条目执行：跨主机并发（``max_hosts``）、同主机多驱动串行；结果按 ``task_key`` 落盘。"""
     job_dir = layout.job_dir(job_id)
     job_dir.mkdir(parents=True, exist_ok=True)
 
-    results: dict[str, DriverTaskResult] = {}
-    pending: list[DriverPlanEntry] = []
+    results: dict[tuple[str, str, str], DriverTaskResult] = {}
+    by_host: dict[str, list[DriverPlanEntry]] = {}
     for entry in entries:
         if entry.action == ACTION_INSTALL:
-            pending.append(entry)
+            by_host.setdefault(entry.host_id, []).append(entry)
         else:
-            results[entry.host_id] = _skip_result(entry)
+            results[entry.task_key] = _skip_result(entry)
 
-    workers = max(1, min(settings.execution.max_hosts, len(pending) or 1))
-    if pending:
+    workers = max(1, min(settings.execution.max_hosts, len(by_host) or 1))
+    if by_host:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {}
-            for entry in pending:
-                journal = _Journal(job_dir / f"{assert_path_safe(entry.host_id, 'host_id')}.log", entry.host_id)
-                futures[
-                    pool.submit(
-                        _install_one,
-                        entry,
-                        hosts.get(entry.host_id),
-                        settings=settings,
-                        layout=layout,
-                        job_id=job_id,
-                        journal=journal,
-                    )
-                ] = entry
+            futures = {
+                pool.submit(
+                    _install_host,
+                    host_id,
+                    host_entries,
+                    host=hosts.get(host_id),
+                    settings=settings,
+                    layout=layout,
+                    job_id=job_id,
+                ): host_entries
+                for host_id, host_entries in by_host.items()
+            }
             for future in as_completed(futures):
-                entry = futures[future]
+                host_entries = futures[future]
                 try:
-                    results[entry.host_id] = future.result()
+                    for task in future.result():
+                        results[(task.host_id, task.vendor, task.module)] = task
                 except Exception as exc:
-                    results[entry.host_id] = _fail(
-                        entry, DriverCode.INSTALL_FAILED, f"线程异常：{type(exc).__name__}: {exc}"
-                    )
+                    for entry in host_entries:
+                        results[entry.task_key] = _fail(
+                            entry,
+                            DriverCode.INSTALL_FAILED,
+                            f"线程异常：{type(exc).__name__}: {exc}",
+                        )
 
-    ordered = tuple(results[entry.host_id] for entry in entries)
-    vendor = entries[0].vendor if entries else ""
-    job_result = DriverJobResult(job_id=job_id, vendor=vendor, tasks=ordered)
+    ordered = tuple(results[entry.task_key] for entry in entries)
+    vendors = tuple(sorted({entry.vendor for entry in entries}))
+    job_result = DriverJobResult(job_id=job_id, vendors=vendors, tasks=ordered)
     write_summary(job_result, layout)
     return job_result
 
@@ -317,7 +344,7 @@ def run_driver_job(
 def render_result_line(task: DriverTaskResult) -> str:
     """一行式结果文案（CLI 表格 / GUI 日志共用一份，别各写一份）。"""
     code_label = DRIVER_CODE_LABELS.get(task.code, task.code.value) if task.code else ""
-    head = f"{task.host_id}  {task.result}"
+    head = f"{task.host_id}  {task.vendor}/{task.module}  {task.result}"
     if code_label:
         return f"{head}  [{task.code.value if task.code else ''} {code_label}]  {task.message}"
     return f"{head}  {task.message}"
