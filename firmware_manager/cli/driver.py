@@ -1,4 +1,4 @@
-"""``fwmanager driver`` —— 产品卡内核驱动的**安装/升级**（主机级，每主机 × 每厂商一条）。
+"""``fwmanager driver`` —— 产品卡内核驱动的**安装/升级**（主机级，每主机 × 每驱动一条）。
 
 与固件命令刻意不共用任何执行件：
 
@@ -12,6 +12,9 @@
 * ``driver scan``：只读探针 + 按仓库给的结论（什么都不会装）；
 * ``driver install``：同样的探针与决策表，``--dry-run`` 只出计划，不加则真装；
 * ``driver upload``：把本地 rpm/deb 入库（建目录 / 写 driver.yaml / 重建 DRIVERS.sha256）。
+
+范围由**驱动目标矩阵**决定（``--matrix``，缺省 = 仓库全量 latest）：矩阵里每个
+``vendor/module`` 在各 OS 键上钉哪个版本，计划就按它走；``-v`` 只是过滤。
 """
 
 from __future__ import annotations
@@ -24,15 +27,15 @@ import click
 
 from ..constants import EXIT_ERROR, EXIT_OK
 from ..drivers.models import DRIVER_CODE_LABELS
-from ..drivers.planner import DriverPlanEntry
+from ..drivers.planner import DriverPlanEntry, plan_matrix
 from ..drivers.repository import DriverRepository
 from ..drivers.service import (
-    modules_for,
+    modules_for_specs,
     new_driver_job_id,
-    plan_hosts,
+    pci_by_host,
     probe_hosts,
-    vendor_pci_addresses,
 )
+from ..drivers.targets import DEFAULT_TARGETS_DIR, DriverTargetsError, build_scope
 from .common import (
     format_option,
     host_file_option,
@@ -48,6 +51,7 @@ from .context import build_context, workspace_option
 _COLUMNS: tuple[str, ...] = (
     "主机",
     "厂商",
+    "模块",
     "OS 键",
     "包管理器",
     "已装版本",
@@ -63,6 +67,14 @@ drivers_option = click.option(
     default=Path("drivers"),
     show_default=True,
     help="驱动包仓库根目录（含 DRIVERS.sha256）",
+)
+
+matrix_option = click.option(
+    "--matrix",
+    "matrix_ref",
+    default="",
+    show_default=False,
+    help="驱动目标矩阵（名字=config/driver_targets/<名>.yaml，或直接给路径）；缺省=仓库全量 latest",
 )
 
 
@@ -87,6 +99,7 @@ def _rows(entries: tuple[DriverPlanEntry, ...], probes: dict[str, object]) -> li
             (
                 entry.host_id,
                 entry.vendor,
+                entry.module,
                 entry.os_key or "-",
                 pkg_manager,
                 entry.installed_version or "-",
@@ -106,6 +119,7 @@ def _print_plan(
             {
                 "host_id": entry.host_id,
                 "vendor": entry.vendor,
+                "module": entry.module,
                 "os_key": entry.os_key,
                 "installed_version": entry.installed_version,
                 "target_version": entry.target_version,
@@ -138,7 +152,7 @@ def _repo_unavailable_hint(problem: str, drivers_root: Path) -> str:
     """驱动仓库不可用时的可执行提示（两处共用一份文案：CLI 与 GUI）。"""
     return (
         f"驱动仓库不可用：{problem}。请把驱动包放到 "
-        f"{drivers_root}/<厂商>/<os_key>/<版本>/（driver.yaml + 包文件）后运行 "
+        f"{drivers_root}/<厂商>/<模块>/<os_key>/<版本>/（driver.yaml + 包文件）后运行 "
         "python scripts/build_driver_index.py <驱动仓库>"
     )
 
@@ -186,6 +200,7 @@ def _report_repo_unavailable(
             (
                 host.id,
                 "-",
+                "-",
                 (getattr(probes.get(host.id), "os_key", "") or "-"),
                 (getattr(probes.get(host.id), "pkg_manager", "") or "-"),
                 "-",
@@ -207,6 +222,7 @@ def _report_repo_unavailable(
 @drivers_option
 @hosts_option
 @host_file_option
+@matrix_option
 @click.option(
     "-v", "--vendor", "vendors", multiple=True, help="只看这些厂商（缺省=仓库里全部厂商）"
 )
@@ -218,6 +234,7 @@ def driver_scan(
     drivers_root: Path,
     hosts: tuple[str, ...],
     host_file: Path | None,
+    matrix_ref: str,
     vendors: tuple[str, ...],
     output_format: str,
     workspace: Path | None,
@@ -239,7 +256,7 @@ def driver_scan(
             target_hosts, problems, ctx, drivers_root, output_format=output_format
         )
         raise SystemExit(EXIT_ERROR)
-    if not repo.vendors():
+    if not repo.drivers():
         _report_repo_unavailable(
             target_hosts,
             ("驱动仓库是空的（没有任何 driver.yaml）",),
@@ -249,27 +266,20 @@ def driver_scan(
         )
         raise SystemExit(EXIT_ERROR)
 
-    vendor_keys = tuple(v.strip().lower() for v in vendors if v.strip()) or repo.vendors()
-    modules = modules_for(repo, vendor_keys)
-    probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
-
-    entries: list[DriverPlanEntry] = []
-    for vendor in vendor_keys:
-        pci_by_host = {
-            host.id: vendor_pci_addresses(ctx.repo.devices_of(host.id), vendor)
-            for host in target_hosts
-        }
-        entries.extend(
-            plan_hosts(
-                target_hosts,
-                vendor=vendor,
-                repository=repo,
-                probes=probes,
-                pci_by_host=pci_by_host,
-            )
+    try:
+        matrix = build_scope(
+            repo, matrix_ref=matrix_ref, vendors=vendors, targets_dir=DEFAULT_TARGETS_DIR
         )
-    _print_plan(tuple(entries), probes, output_format=output_format)
-    _print_summary(tuple(entries), output_format=output_format)
+    except DriverTargetsError as exc:
+        raise click.ClickException(str(exc)) from exc
+    modules = modules_for_specs(repo, matrix.specs)
+    probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
+    pci_by = pci_by_host(target_hosts, matrix.vendors(), ctx.repo.devices_of)
+    entries = plan_matrix(
+        target_hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
+    )
+    _print_plan(entries, probes, output_format=output_format)
+    _print_summary(entries, output_format=output_format)
 
 
 @driver.command(
@@ -280,14 +290,9 @@ def driver_scan(
 @drivers_option
 @hosts_option
 @host_file_option
+@matrix_option
 @click.option(
-    "-v", "--vendor", "vendor", required=True, help="厂商键（小写，如 linkdata / broadcom）"
-)
-@click.option(
-    "--version",
-    "target_version",
-    default=None,
-    help="点名驱动版本；缺省取仓库该 OS 下的最高版本",
+    "-v", "--vendor", "vendors", multiple=True, help="只处理这些厂商（缺省=矩阵里的全部厂商）"
 )
 @click.option("--dry-run", is_flag=True, help="只出计划（探针 + 决策），不上传、不安装")
 @click.option("--yes", is_flag=True, help="不询问确认")
@@ -299,8 +304,8 @@ def driver_install(
     drivers_root: Path,
     hosts: tuple[str, ...],
     host_file: Path | None,
-    vendor: str,
-    target_version: str | None,
+    matrix_ref: str,
+    vendors: tuple[str, ...],
     dry_run: bool,
     yes: bool,
     output_format: str,
@@ -318,20 +323,17 @@ def driver_install(
     target_hosts = ctx.hosts_of(document, selected=selected)
     repo = _repository(drivers_root)
 
-    vendor_key = vendor.strip().lower()
-    modules = modules_for(repo, [vendor_key])
+    try:
+        matrix = build_scope(
+            repo, matrix_ref=matrix_ref, vendors=vendors, targets_dir=DEFAULT_TARGETS_DIR
+        )
+    except DriverTargetsError as exc:
+        raise click.ClickException(str(exc)) from exc
+    modules = modules_for_specs(repo, matrix.specs)
     probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
-    pci_by_host = {
-        host.id: vendor_pci_addresses(ctx.repo.devices_of(host.id), vendor_key)
-        for host in target_hosts
-    }
-    entries = plan_hosts(
-        target_hosts,
-        vendor=vendor_key,
-        repository=repo,
-        probes=probes,
-        pci_by_host=pci_by_host,
-        explicit_version=target_version,
+    pci_by = pci_by_host(target_hosts, matrix.vendors(), ctx.repo.devices_of)
+    entries = plan_matrix(
+        target_hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
     )
 
     _print_plan(entries, probes, output_format=output_format)
@@ -347,9 +349,10 @@ def driver_install(
         return
 
     if not yes:
-        names = ", ".join(e.host_id for e in installable)
+        drivers = ", ".join(spec.driver_key for spec in matrix.specs)
+        host_count = len({e.host_id for e in installable})
         click.confirm(
-            f"将在 {len(installable)} 台主机（{names}）安装/升级 {vendor_key} 驱动，继续？",
+            f"将在 {host_count} 台主机上执行 {len(installable)} 个驱动任务（{drivers}），继续？",
             abort=True,
         )
 

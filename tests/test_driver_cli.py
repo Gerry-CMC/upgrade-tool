@@ -20,23 +20,25 @@ from firmware_manager.hashing import sha256_bytes
 from firmware_manager.paths import Layout
 
 
-def _add_package(root: Path, *, vendor: str = "linkdata", version: str = "2.0.0.105") -> None:
-    folder = root / vendor / "ps3stor" / "el8-x86_64" / version
+def _add_package(
+    root: Path, *, vendor: str = "linkdata", version: str = "2.0.0.105", module: str = "ps3stor"
+) -> None:
+    folder = root / vendor / module / "el8-x86_64" / version
     folder.mkdir(parents=True, exist_ok=True)
-    package_name = f"ps3stor-{version}-1.el8.x86_64.rpm"
+    package_name = f"{module}-{version}-1.el8.x86_64.rpm"
     payload = f"PKG-{vendor}-{version}".encode()
     (folder / package_name).write_bytes(payload)
     (folder / "driver.yaml").write_text(
         "schema_version: 1\n"
-        f"id: {vendor}-ps3stor\n"
+        f"id: {vendor}-{module}\n"
         f"vendor: {vendor}\n"
-        "module: ps3stor\n"
+        f"module: {module}\n"
         f"version: {version}\n"
         "os_key: el8-x86_64\n"
         "arch: x86_64\n"
         "package:\n"
         "  format: rpm\n"
-        "  name: ps3stor\n"
+        f"  name: {module}\n"
         f"  file: {package_name}\n"
         f"  sha256: {sha256_bytes(payload)}\n",
         encoding="utf-8",
@@ -288,3 +290,142 @@ def test_driver_upload_reports_bad_version_as_click_error(tmp_path: Path) -> Non
     assert result.exit_code == 1
     assert "Traceback" not in result.output
     assert "校验未通过" in result.output
+
+
+def _write_matrix(tmp_path: Path, body: str) -> Path:
+    path = tmp_path / "targets" / "prod-mix.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8", newline="")
+    return path
+
+
+def test_scan_uses_matrix_pinned_version(
+    ctx_and_repo: tuple[_FakeCtx, Path], tmp_path: Path
+) -> None:
+    _, drivers_root = ctx_and_repo
+    _add_package(drivers_root, version="2.0.0.90")
+    _add_package(drivers_root, version="2.0.0.105")
+    write_driver_index(drivers_root)
+    matrix = _write_matrix(
+        tmp_path,
+        "schema_version: 1\ndrivers:\n  - vendor: linkdata\n    module: ps3stor\n"
+        '    targets:\n      el8-x86_64: "2.0.0.90"\n',
+    )
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--matrix",
+            str(matrix),
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload[0]["target_version"] == "2.0.0.90"
+    assert payload[0]["module"] == "ps3stor"
+
+
+def test_scan_without_matrix_covers_every_driver_in_repo(
+    ctx_and_repo: tuple[_FakeCtx, Path],
+) -> None:
+    ctx, drivers_root = ctx_and_repo
+    _add_package(drivers_root, vendor="broadcom", module="mpt3sas", version="45.0.0.1")
+    write_driver_index(drivers_root)
+    ctx.repo._devices.append(
+        Device(
+            host_id="srv-001",
+            device_type=DeviceType.HBA,
+            vendor="Broadcom",
+            pci_address="0000:01:00.0",
+        )
+    )
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert sorted((row["vendor"], row["module"]) for row in payload) == [
+        ("broadcom", "mpt3sas"),
+        ("linkdata", "ps3stor"),
+    ]
+
+
+def test_scan_matrix_with_unknown_version_fails_fast(
+    ctx_and_repo: tuple[_FakeCtx, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, drivers_root = ctx_and_repo
+    matrix = _write_matrix(
+        tmp_path,
+        "schema_version: 1\ndrivers:\n  - vendor: linkdata\n    module: ps3stor\n"
+        '    targets:\n      el8-x86_64: "9.9.9"\n',
+    )
+
+    def _boom(*args: object, **kwargs: object) -> dict:
+        msg = "矩阵不合法时不应该去连主机"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(driver_cli, "probe_hosts", _boom)
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--matrix",
+            str(matrix),
+        ],
+    )
+    assert result.exit_code == 1
+    assert "没有这个版本" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_scan_vendor_filter_limits_scope(ctx_and_repo: tuple[_FakeCtx, Path]) -> None:
+    _, drivers_root = ctx_and_repo
+    _add_package(drivers_root, vendor="broadcom", module="mpt3sas", version="45.0.0.1")
+    write_driver_index(drivers_root)
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "-v",
+            "broadcom",
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert {row["vendor"] for row in payload} == {"broadcom"}
+
+
+def test_install_has_no_version_option() -> None:
+    result = CliRunner().invoke(cli, ["driver", "install", "--help"])
+    assert result.exit_code == 0
+    assert "--matrix" in result.output
+    assert "--version" not in result.output
