@@ -925,6 +925,10 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <td>厂商键（小写，如 <code>linkdata</code>）；点「① 扫描驱动状态」后自动填充</td>
 </tr>
 <tr>
+<td><strong>上传驱动…</strong></td>
+<td>把本地 rpm/deb 驱动包入库：自动建目录、写 <code>driver.yaml</code>、重建 <code>DRIVERS.sha256</code></td>
+</tr>
+<tr>
 <td><strong>① 扫描驱动状态</strong></td>
 <td>只读探测（OS 键 / 包管理器 / 已装版本 / 启动盘归属）+ 计划，不装不传</td>
 </tr>
@@ -938,10 +942,22 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <p><strong>第一次用要先准备两样</strong>（否则「① 扫描驱动状态」只会告诉你缺什么）：</p>
 <ol>
 <li><strong>驱动仓库</strong>：把驱动包放到 <code>drivers/&lt;厂商&gt;/&lt;os_key&gt;/&lt;版本&gt;/</code>（<code>driver.yaml</code> + rpm/deb 文件，
-   写法见仓库里 <code>firmware_manager/drivers/README.md</code>），再按该文档生成 <code>DRIVERS.sha256</code> 索引；</li>
+   写法见仓库里 <code>firmware_manager/drivers/README.md</code>），再按该文档生成 <code>DRIVERS.sha256</code> 索引 ——
+   或者直接点页签上的「上传驱动…」（见下）；</li>
 <li><strong>先扫描过一次设备</strong>（主窗口「扫描设备」）：判断「卡下系统」要用设备表里的
    卡 PCI 地址，没有就先阻断（<code>BOOT_STATE_UNKNOWN</code>）。</li>
 </ol>
+<p><strong>③ 上传驱动…</strong>：手上有新的 rpm / deb 驱动包时用这个入口，不用自己摆目录、也不用自己生成索引。</p>
+<ol>
+<li>先确认页签顶部的「驱动仓库」指向你要入库的仓库根目录（默认 <code>drivers</code>）。</li>
+<li>点「上传驱动…」→「选择文件…」挑 <code>.rpm</code> 或 <code>.deb</code>。版本号、包名、内核模块名、架构会按文件名
+   自动带出（可以改）；「厂商」从已入库厂商和产品配置表里选，「OS 键」从常见值里选（也能自己敲，
+   形如 <code>el8-x86_64</code>、<code>ubuntu22.04-x86_64</code>）。</li>
+<li>对话框下方的「将写入」一行就是落盘位置；点「入库」后工具自动建目录、拷包、写 <code>driver.yaml</code>、
+   重建 <code>DRIVERS.sha256</code> 并体检。</li>
+<li>同一个 厂商 + OS 键 + 版本 再传一次等于覆盖（旧包文件会被清掉）。</li>
+</ol>
+<p>入库成功后再点「① 扫描驱动状态」，新版本会出现在「目标版本」列里。</p>
 <p><strong>「① 扫描驱动状态」扫的是什么</strong>：只读探测<strong>每台主机的驱动现状</strong>（OS 键、包管理器、
 <code>modinfo</code> 读到的已装模块版本、启动盘在哪个控制器上），再拿驱动仓库里的版本对一遍，
 给出「能装 / 已达标 / 阻断」的结论 —— 不装包、不上传、不写硬件。

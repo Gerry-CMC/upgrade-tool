@@ -99,12 +99,27 @@ Verify: PASS
 只想体检、不写索引：
 
 ```bash
-python -c "import sys;sys.path.insert(0,'.');
-from pathlib import Path;
-from firmware_manager.drivers.repository import DriverRepository;
-print(DriverRepository(Path('drivers')).verify())"
+python -c "import sys;sys.path.insert(0,'.');from pathlib import Path;from firmware_manager.drivers.repository import DriverRepository;print(DriverRepository(Path('drivers')).verify())"
 # 干净输出：()      有问题输出：('哈希不符：…',)
 ```
+
+## 4.1 不想手工摆目录：界面「上传驱动…」/ CLI `driver upload`
+
+「驱动」页签的「上传驱动…」按钮和 `fwmanager driver upload` 是与上面等价的**自动入库**：
+给定一个本地 `.rpm` / `.deb`，工具会建好 `<vendor>/<os_key>/<version>/`、拷包、
+写 `driver.yaml` 并**整仓重建** `DRIVERS.sha256`（做完自检必须零问题，否则报错不留半成品）。
+
+```bash
+fwmanager driver upload \
+  --package ps3stor-1.2.3-1.el8.x86_64.rpm \
+  --vendor Linkdata --os-key el8-x86_64 --version 1.2.3 --module ps3stor
+# 已入库：drivers/linkdata/el8-x86_64/1.2.3/driver.yaml
+# 包：drivers/linkdata/el8-x86_64/1.2.3/ps3stor-1.2.3-1.el8.x86_64.rpm
+# 索引：drivers/DRIVERS.sha256（2 条）
+```
+
+可选 `--drivers <仓库根>`（默认 `drivers`）、`--name <包名>`（缺省按文件名推导）。
+同一个 `vendor + os_key + version` 再传一次 = 覆盖；包文件名变了会把旧包文件删掉。
 
 ## 5. 版本选择与安装行为
 
