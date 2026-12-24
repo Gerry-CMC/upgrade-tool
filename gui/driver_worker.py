@@ -2,7 +2,8 @@
 
 单独成文件（不放 ``gui/workers.py``）：后者已 950+ 行，行数预算 1000
 （见 ``tests/test_module_size_budget.py``）。本模块只做参数透传与行格式化，
-判定一律走 ``firmware_manager.drivers.planner``（与 CLI 同一张表）。
+判定一律走 ``firmware_manager.drivers.planner``（与 CLI 同一张表）；
+范围走 ``drivers.targets.build_scope``（目标矩阵，缺省=仓库全量 latest）。
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ __all__ = ["DriverWorker", "_driver_plan_row", "_driver_repo_problem_rows", "_dr
 class DriverWorker(_BaseWorker):
     """「驱动」页签 Worker：扫描（只读探针 + 计划）或安装（探针 + 计划 + 执行）。
 
-    * ``mode="scan"``：``vendor=None`` 时扫仓库里全部厂商（只读，不装不传）；
-    * ``mode="install"``：必须点名一个 ``vendor``，探针 → 计划 → 上传 → 安装 → 校验。
+    * ``vendor``：可选过滤（``None`` = 矩阵里的全部厂商）；
+    * ``matrix_ref``：目标矩阵名或路径，空 = 仓库全量 latest。
 
     决策全部走 :func:`firmware_manager.drivers.planner.plan_entry`（与 CLI 同一张表）；
     本 Worker 只做参数透传与把结果整理成界面行。
@@ -34,7 +35,7 @@ class DriverWorker(_BaseWorker):
         drivers_root: str,
         vendor: str | None = None,
         mode: str = "scan",
-        target_version: str | None = None,
+        matrix_ref: str = "",
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -43,19 +44,19 @@ class DriverWorker(_BaseWorker):
         self._drivers_root = str(drivers_root)
         self._vendor = vendor
         self._mode = mode
-        self._target_version = target_version
+        self._matrix_ref = matrix_ref
 
     def run(self) -> None:
         from socket import gethostname
 
         from firmware_manager.drivers.repository import DriverRepository
         from firmware_manager.drivers.service import (
-            modules_for,
+            modules_for_specs,
             new_driver_job_id,
-            plan_hosts,
+            pci_by_host,
             probe_hosts,
-            vendor_pci_addresses,
         )
+        from firmware_manager.drivers.targets import DriverTargetsError, build_scope
 
         def _scan() -> dict:
             repo = DriverRepository(Path(self._drivers_root))
@@ -74,32 +75,32 @@ class DriverWorker(_BaseWorker):
                     "probes": probes,
                     "repo_problem": problem,
                 }
-            vendors = [self._vendor] if self._vendor else list(repo.vendors())
-            modules = modules_for(repo, vendors)
-            if not modules:
-                problem = f"驱动仓库里没有可用的驱动包：{self._drivers_root}"
-                self.progress.emit(problem)
+            try:
+                matrix = build_scope(
+                    repo,
+                    matrix_ref=self._matrix_ref,
+                    vendors=(self._vendor,) if self._vendor else (),
+                )
+            except DriverTargetsError as exc:
+                # 矩阵不合法 = 整份拒用（不碰主机安装），但仍探测主机侧给事实。
+                self.progress.emit(f"驱动目标矩阵不可用：{exc}")
                 probes = probe_hosts(self._hosts, modules=(), settings=self._ctx.settings)
-                return {"vendors": [], "entries": [], "probes": probes, "repo_problem": problem}
+                return {
+                    "vendors": [],
+                    "entries": [],
+                    "probes": probes,
+                    "repo_problem": f"目标矩阵不可用：{exc}",
+                }
+            modules = modules_for_specs(repo, matrix.specs)
             self.progress.emit(f"探测 {len(self._hosts)} 台主机（模块：{'、'.join(modules)}）…")
             probes = probe_hosts(self._hosts, modules=modules, settings=self._ctx.settings)
-            entries = []
-            for vendor in vendors:
-                pci_by_host = {
-                    host.id: vendor_pci_addresses(self._ctx.repo.devices_of(host.id), vendor)
-                    for host in self._hosts
-                }
-                entries.extend(
-                    plan_hosts(
-                        self._hosts,
-                        vendor=vendor,
-                        repository=repo,
-                        probes=probes,
-                        pci_by_host=pci_by_host,
-                        explicit_version=self._target_version,
-                    )
-                )
-            return {"vendors": vendors, "entries": entries}
+            from firmware_manager.drivers.planner import plan_matrix
+
+            pci_by = pci_by_host(self._hosts, matrix.vendors(), self._ctx.repo.devices_of)
+            entries = plan_matrix(
+                self._hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
+            )
+            return {"vendors": list(matrix.vendors()), "entries": entries}
 
         scanned = self._guard("驱动扫描", _scan)
         if scanned is None:
@@ -117,7 +118,8 @@ class DriverWorker(_BaseWorker):
                     "repo_problem": scanned["repo_problem"],
                     "summary": (
                         f"驱动仓库不可用：{scanned['repo_problem']}"
-                        "。把驱动包放到 <驱动仓库>/<厂商>/<os_key>/<版本>/（driver.yaml + 包文件）后"
+                        "。把驱动包放到 <驱动仓库>/<厂商>/<模块>/<os_key>/<版本>/"
+                        "（driver.yaml + 包文件）后"
                         "运行 python scripts/build_driver_index.py <驱动仓库>"
                     ),
                 }
@@ -144,7 +146,7 @@ class DriverWorker(_BaseWorker):
         job_id = new_driver_job_id(layout=self._ctx.layout, controller_host=gethostname())
 
         def _install():
-            self.progress.emit(f"开始安装/升级：{self._vendor}（任务 {job_id}）")
+            self.progress.emit(f"开始安装/升级：{self._vendor or '矩阵范围'}（任务 {job_id}）")
             return run_driver_job(
                 job_id=job_id,
                 entries=entries,
@@ -157,8 +159,8 @@ class DriverWorker(_BaseWorker):
         if job is None:
             return
 
-        by_host = {task.host_id: task for task in job.tasks}
-        rows = [_driver_result_row(entry, by_host.get(entry.host_id)) for entry in entries]
+        by_key = {(task.host_id, task.vendor, task.module): task for task in job.tasks}
+        rows = [_driver_result_row(entry, by_key.get(entry.task_key)) for entry in entries]
         self.progress.emit(f"完成：安装 {job.installed}，失败 {job.failed}，跳过 {job.skipped}")
         self._send_terminal(
             {
@@ -189,6 +191,7 @@ def _driver_plan_row(entry) -> tuple[str, ...]:
     return (
         entry.host_id,
         entry.vendor,
+        entry.module,
         entry.os_key or "-",
         entry.installed_version or "-",
         entry.target_version or "-",
@@ -209,6 +212,7 @@ def _driver_result_row(entry, task) -> tuple[str, ...]:
     return (
         entry.host_id,
         entry.vendor,
+        entry.module,
         entry.os_key or "-",
         task.installed_version or entry.installed_version or "-",
         entry.target_version or "-",
@@ -227,6 +231,7 @@ def _driver_repo_problem_rows(hosts, probes: dict, problem: str) -> list[tuple[s
         rows.append(
             (
                 host.id,
+                "-",
                 "-",
                 os_key,
                 "-",

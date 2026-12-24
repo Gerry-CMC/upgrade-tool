@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 _DRIVER_COLUMNS: tuple[str, ...] = (
     "主机",
     "厂商",
+    "模块",
     "OS 键",
     "已装版本",
     "目标版本",
@@ -72,7 +73,7 @@ class DriverTab(QWidget):
         bar.addWidget(QLabel("驱动仓库"))
         self.drivers_root_edit = QLineEdit("drivers")
         self.drivers_root_edit.setToolTip(
-            "驱动包仓库根目录（含 DRIVERS.sha256）：<仓库根>/<厂商>/<os_key>/<版本>/"
+            "驱动包仓库根目录（含 DRIVERS.sha256）：<仓库根>/<厂商>/<模块>/<os_key>/<版本>/"
         )
         self.drivers_root_edit.setMinimumWidth(180)
         bar.addWidget(self.drivers_root_edit)
@@ -85,6 +86,16 @@ class DriverTab(QWidget):
             "厂商键（小写，如 linkdata / broadcom）；点「① 扫描驱动状态」后自动填充"
         )
         bar.addWidget(self.driver_vendor_combo)
+
+        bar.addWidget(QLabel("目标矩阵"))
+        self.driver_matrix_combo = QComboBox()
+        self.driver_matrix_combo.setMinimumWidth(150)
+        self.driver_matrix_combo.setToolTip(
+            "config/driver_targets/<名>.yaml：声明每个驱动在各 OS 键上装哪个版本；"
+            "首项=仓库里全部驱动都装该 OS 的最高版本"
+        )
+        bar.addWidget(self.driver_matrix_combo)
+        self._reload_matrices()
 
         self.driver_upload_button = window._button(
             "上传驱动…",
@@ -118,8 +129,23 @@ class DriverTab(QWidget):
         self.driver_log.appendPlainText(str(text))
         self._window._set_status(str(text).splitlines()[0] if text else "")
 
-    def _common(self) -> tuple[Any, list, str, str] | None:
-        """取 ctx / 启用主机 / 驱动仓库 / 厂商 —— 缺一就提示并返回 None。"""
+    def _reload_matrices(self) -> None:
+        """刷新「目标矩阵」下拉：``config/driver_targets/*.yaml``（用户自撰配置，不随包交付）。"""
+        from firmware_manager.drivers.targets import DEFAULT_TARGETS_DIR, discover_matrices
+
+        current = self.driver_matrix_combo.currentData() or ""
+        names = [path.stem for path in discover_matrices(DEFAULT_TARGETS_DIR)]
+        self.driver_matrix_combo.blockSignals(True)
+        self.driver_matrix_combo.clear()
+        self.driver_matrix_combo.addItem("（仓库全量 latest）", "")
+        for name in names:
+            self.driver_matrix_combo.addItem(name, name)
+        index = self.driver_matrix_combo.findData(current)
+        self.driver_matrix_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.driver_matrix_combo.blockSignals(False)
+
+    def _common(self) -> tuple[Any, list, str, str, str] | None:
+        """取 ctx / 启用主机 / 驱动仓库 / 厂商过滤 / 目标矩阵 —— 缺一就提示并返回 None。"""
         window = self._window
         ctx = window._require_inventory()
         if ctx is None:
@@ -127,9 +153,11 @@ class DriverTab(QWidget):
         hosts = window._enabled_hosts(ctx)
         if not hosts:
             return None
+        self._reload_matrices()
         drivers_root = (self.drivers_root_edit.text() or "").strip() or "drivers"
         vendor = (self.driver_vendor_combo.currentText() or "").strip().lower()
-        return ctx, hosts, drivers_root, vendor
+        matrix_ref = str(self.driver_matrix_combo.currentData() or "")
+        return ctx, hosts, drivers_root, vendor, matrix_ref
 
     def _start(self, worker) -> None:
         """先在本线程把驱动模块导完（并发首次导入会触发导入锁死锁），再交给主窗口起线程。"""
@@ -139,6 +167,7 @@ class DriverTab(QWidget):
             probe,
             repository,
             service,
+            targets,
         )
 
         worker.progress.connect(self._log_line)
@@ -155,7 +184,7 @@ class DriverTab(QWidget):
         common = self._common()
         if common is None:
             return
-        ctx, hosts, drivers_root, vendor = common
+        ctx, hosts, drivers_root, vendor, matrix_ref = common
         self._start(
             DriverWorker(
                 ctx=ctx,
@@ -163,6 +192,7 @@ class DriverTab(QWidget):
                 drivers_root=drivers_root,
                 vendor=vendor or None,
                 mode="scan",
+                matrix_ref=matrix_ref,
             )
         )
 
@@ -172,14 +202,12 @@ class DriverTab(QWidget):
         common = self._common()
         if common is None:
             return
-        ctx, hosts, drivers_root, vendor = common
-        if not vendor:
-            self._window._warn("先在「厂商」框里填厂商键（如 linkdata），再点「② 安装/升级驱动」")
-            return
+        ctx, hosts, drivers_root, vendor, matrix_ref = common
         answer = QMessageBox.question(
             self,
             "安装/升级驱动",
-            f"将对 {len(hosts)} 台已启用主机安装/升级 {vendor} 驱动。\n"
+            f"将对 {len(hosts)} 台已启用主机执行安装/升级"
+            f"（范围：{matrix_ref or '仓库全量 latest'}{'，厂商 ' + vendor if vendor else ''}）。\n"
             "安装后需要重启主机才能加载新模块（本工具不会自动重启）。\n\n继续？",
         )
         if answer != QMessageBox.StandardButton.Yes:
@@ -189,8 +217,9 @@ class DriverTab(QWidget):
                 ctx=ctx,
                 hosts=hosts,
                 drivers_root=drivers_root,
-                vendor=vendor,
+                vendor=vendor or None,
                 mode="install",
+                matrix_ref=matrix_ref,
             )
         )
 

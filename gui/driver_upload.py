@@ -144,11 +144,12 @@ class DriverUploadDialog(QDialog):
 
     def _sync(self, *_args: object) -> None:
         vendor = self.vendor_combo.currentText().strip().lower() or "<厂商>"
+        module = self.module_edit.text().strip().lower() or "<模块>"
         os_key = self.os_key_combo.currentText().strip().lower() or "<os_key>"
         version = self.version_edit.text().strip() or "<版本>"
         package_name = self._picked.name if self._picked else "<包文件>"
         self.preview.setText(
-            f"将写入：{self._drivers_root}/{vendor}/{os_key}/{version}/"
+            f"将写入：{self._drivers_root}/{vendor}/{module}/{os_key}/{version}/"
             f"（driver.yaml + {package_name}），并重建 {self._drivers_root}/DRIVERS.sha256"
         )
         self.ok_button.setEnabled(self._picked is not None)

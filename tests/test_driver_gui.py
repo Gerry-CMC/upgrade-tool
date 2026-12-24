@@ -55,6 +55,11 @@ if page is not None:
     drivers_root = page.drivers_root_edit.text()
     vendor_editable = page.driver_vendor_combo.isEditable()
     log_readonly = page.driver_log.isReadOnly()
+matrix_options = []
+if page is not None:
+    matrix_options = [
+        page.driver_matrix_combo.itemText(i) for i in range(page.driver_matrix_combo.count())
+    ]
 upload = {{}}
 if page is not None:
     from gui.driver_upload import DriverUploadDialog
@@ -71,6 +76,7 @@ print({_MARK!r} + json.dumps({{
     "drivers_root": drivers_root,
     "vendor_editable": vendor_editable,
     "log_readonly": log_readonly,
+    "matrix_options": matrix_options,
     "upload": upload,
 }}, ensure_ascii=False))
 """
@@ -111,6 +117,7 @@ def test_driver_table_has_expected_headers(driver_ui: dict) -> None:
     assert driver_ui["headers"] == [
         "主机",
         "厂商",
+        "模块",
         "OS 键",
         "已装版本",
         "目标版本",
@@ -143,14 +150,14 @@ def test_driver_repo_problem_rows_keep_host_side_facts() -> None:
     probes = {"srv-a": SimpleNamespace(os_key="el8-x86_64"), "srv-b": None}
     rows = _driver_repo_problem_rows(hosts, probes, "缺少索引文件 DRIVERS.sha256")
     assert len(rows) == 2
-    assert all(len(row) == 8 for row in rows)
-    assert rows[0][0] == "srv-a" and rows[0][2] == "el8-x86_64"
-    assert "驱动仓库不可用" in rows[0][7]
-    assert rows[1][2] == "-"
+    assert all(len(row) == 9 for row in rows)
+    assert rows[0][0] == "srv-a" and rows[0][3] == "el8-x86_64"
+    assert "驱动仓库不可用" in rows[0][8]
+    assert rows[1][3] == "-"
 
 
 def test_driver_worker_scan_row_columns_match_table() -> None:
-    """``_driver_plan_row`` 产出的列数与界面表头一致（7 列）——防列序漂移。"""
+    """``_driver_plan_row`` 产出的列数与界面表头一致（9 列）——防列序漂移。"""
     from types import SimpleNamespace
 
     from gui.driver_worker import _driver_plan_row
@@ -158,6 +165,7 @@ def test_driver_worker_scan_row_columns_match_table() -> None:
     entry = SimpleNamespace(
         host_id="srv-a",
         vendor="linkdata",
+        module="ps3stor",
         os_key="rocky8",
         installed_version=None,
         target_version="1.2.3",
@@ -166,10 +174,11 @@ def test_driver_worker_scan_row_columns_match_table() -> None:
         reason="未安装 → 安装",
     )
     row = _driver_plan_row(entry)
-    assert len(row) == 8
+    assert len(row) == 9
     assert row[0] == "srv-a"
     assert row[1] == "linkdata"
-    assert row[4] == "1.2.3"
+    assert row[2] == "ps3stor"
+    assert row[5] == "1.2.3"
 
 
 def test_driver_tab_has_upload_button(driver_ui: dict) -> None:
@@ -215,3 +224,8 @@ print({_MARK!r} + json.dumps({{
     assert "DRIVERS.sha256" in payload["preview"]
     assert payload["os_key"] == "el8-x86_64"
     assert "linkdata" in payload["vendors"]
+
+
+def test_driver_tab_has_matrix_selector(driver_ui: dict) -> None:
+    options = driver_ui["matrix_options"]
+    assert options[0] == "（仓库全量 latest）"
