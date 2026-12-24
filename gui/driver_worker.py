@@ -11,9 +11,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject
 
-from gui.workers import GUIActionError, _BaseWorker
+from gui.workers import _BaseWorker
 
-__all__ = ["DriverWorker", "_driver_plan_row", "_driver_result_row"]
+__all__ = ["DriverWorker", "_driver_plan_row", "_driver_repo_problem_rows", "_driver_result_row"]
 
 
 class DriverWorker(_BaseWorker):
@@ -61,11 +61,26 @@ class DriverWorker(_BaseWorker):
             repo = DriverRepository(Path(self._drivers_root))
             problems = repo.verify()
             if problems:
-                raise GUIActionError("驱动仓库校验未通过：" + "；".join(problems[:3]))
+                # 仓库不可用 ≠ 主机连不上：仍要探测主机侧（OS 键 / 包管理器 / 启动盘），
+                # 只是给不出“该装哪个版本”的结论 —— 不抛异常（否则界面只剩 traceback）。
+                problem = "；".join(problems[:2])
+                self.progress.emit(
+                    f"驱动仓库不可用（{problem}）；仍探测 {len(self._hosts)} 台主机的主机侧现状"
+                )
+                probes = probe_hosts(self._hosts, modules=(), settings=self._ctx.settings)
+                return {
+                    "vendors": [],
+                    "entries": [],
+                    "probes": probes,
+                    "repo_problem": problem,
+                }
             vendors = [self._vendor] if self._vendor else list(repo.vendors())
             modules = modules_for(repo, vendors)
             if not modules:
-                raise GUIActionError(f"驱动仓库里没有可用的驱动包：{self._drivers_root}")
+                problem = f"驱动仓库里没有可用的驱动包：{self._drivers_root}"
+                self.progress.emit(problem)
+                probes = probe_hosts(self._hosts, modules=(), settings=self._ctx.settings)
+                return {"vendors": [], "entries": [], "probes": probes, "repo_problem": problem}
             self.progress.emit(f"探测 {len(self._hosts)} 台主机（模块：{'、'.join(modules)}）…")
             probes = probe_hosts(self._hosts, modules=modules, settings=self._ctx.settings)
             entries = []
@@ -89,6 +104,26 @@ class DriverWorker(_BaseWorker):
         scanned = self._guard("驱动扫描", _scan)
         if scanned is None:
             return
+
+        if scanned.get("repo_problem"):
+            rows = _driver_repo_problem_rows(
+                self._hosts, scanned.get("probes") or {}, scanned["repo_problem"]
+            )
+            self._send_terminal(
+                {
+                    "ok": True,
+                    "rows": rows,
+                    "vendors": [],
+                    "repo_problem": scanned["repo_problem"],
+                    "summary": (
+                        f"驱动仓库不可用：{scanned['repo_problem']}"
+                        "。把驱动包放到 <驱动仓库>/<厂商>/<os_key>/<版本>/（driver.yaml + 包文件）后"
+                        "运行 python scripts/build_driver_index.py <驱动仓库>"
+                    ),
+                }
+            )
+            return
+
         vendors = scanned["vendors"]
         entries = scanned["entries"]
 
@@ -181,3 +216,24 @@ def _driver_result_row(entry, task) -> tuple[str, ...]:
         result,
         task.message,
     )
+
+
+def _driver_repo_problem_rows(hosts, probes: dict, problem: str) -> list[tuple[str, ...]]:
+    """驱动仓库不可用时的界面行：**仍给主机侧事实**（OS 键），说明列写清怎么修。"""
+    rows: list[tuple[str, ...]] = []
+    for host in hosts:
+        probe = probes.get(host.id)
+        os_key = (getattr(probe, "os_key", "") or "") or "-"
+        rows.append(
+            (
+                host.id,
+                "-",
+                os_key,
+                "-",
+                "-",
+                "-",
+                "-",
+                f"驱动仓库不可用：{problem}",
+            )
+        )
+    return rows

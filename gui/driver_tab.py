@@ -186,6 +186,11 @@ class DriverTab(QWidget):
         )
 
     def _on_done(self, payload: dict) -> None:
+        # 失败路径的 finished_ok 只有 {"ok": False, "error": ...} —— 不能当「完成」写日志
+        # （旧实现 payload 里没 summary 就回落成「完成」，失败也会在日志里刷一行「完成」）。
+        if payload.get("ok") is False:
+            self._log_line(f"失败：{payload.get('error') or '驱动任务未完成'}")
+            return
         rows = payload.get("rows") or []
         if rows:
             self._window._fill_table(

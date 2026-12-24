@@ -76,9 +76,7 @@ def _repository(root: Path) -> DriverRepository:
     return repo
 
 
-def _rows(
-    entries: tuple[DriverPlanEntry, ...], probes: dict[str, object]
-) -> list[tuple[str, ...]]:
+def _rows(entries: tuple[DriverPlanEntry, ...], probes: dict[str, object]) -> list[tuple[str, ...]]:
     rows: list[tuple[str, ...]] = []
     for entry in entries:
         probe = probes.get(entry.host_id)
@@ -120,7 +118,11 @@ def _print_plan(
         click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
         return
 
-    rows = _rows(entries, probes)
+    _echo_rows(_rows(entries, probes))
+
+
+def _echo_rows(rows: list[tuple[str, ...]]) -> None:
+    """按 ``_COLUMNS`` 打文本表（驱动仓库不可用时的降级输出也走这里）。"""
     widths = [
         max(len(_COLUMNS[i]), *(len(row[i]) for row in rows)) if rows else len(_COLUMNS[i])
         for i in range(len(_COLUMNS))
@@ -131,9 +133,16 @@ def _print_plan(
         click.echo("  ".join(pad_display(value, widths[i]) for i, value in enumerate(row)))
 
 
-def _print_summary(
-    entries: tuple[DriverPlanEntry, ...], *, output_format: str
-) -> None:
+def _repo_unavailable_hint(problem: str, drivers_root: Path) -> str:
+    """驱动仓库不可用时的可执行提示（两处共用一份文案：CLI 与 GUI）。"""
+    return (
+        f"驱动仓库不可用：{problem}。请把驱动包放到 "
+        f"{drivers_root}/<厂商>/<os_key>/<版本>/（driver.yaml + 包文件）后运行 "
+        "python scripts/build_driver_index.py <驱动仓库>"
+    )
+
+
+def _print_summary(entries: tuple[DriverPlanEntry, ...], *, output_format: str) -> None:
     """一行汇总。``--format json`` 时走 stderr —— stdout 只能是 JSON。"""
     plan = sum(1 for e in entries if e.action == "INSTALL")
     blocked = sum(1 for e in entries if e.code is not None)
@@ -149,6 +158,46 @@ def driver() -> None:
     """驱动子命令组。"""
 
 
+def _report_repo_unavailable(
+    target_hosts, problems: tuple[str, ...], ctx, drivers_root: Path, *, output_format: str
+) -> None:
+    """驱动仓库不可用：**仍探测主机侧**（OS 键 / 包管理器），但不下任何结论。
+
+    只读、无害：主机连不上就记 ``HOST_PROBE_FAILED`` 级别的事实，不抛异常。
+    """
+    problem = "；".join(problems[:2])
+    probes = probe_hosts(target_hosts, modules=(), settings=ctx.settings)
+    if output_format.lower() == "json":
+        payload = [
+            {
+                "host_id": host.id,
+                "os_key": (getattr(probes.get(host.id), "os_key", "") or None),
+                "pkg_manager": (getattr(probes.get(host.id), "pkg_manager", "") or None),
+                "action": None,
+                "code": "DRIVER_REPO_UNAVAILABLE",
+                "reason": _repo_unavailable_hint(problem, drivers_root),
+            }
+            for host in target_hosts
+        ]
+        click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        rows = [
+            (
+                host.id,
+                "-",
+                (getattr(probes.get(host.id), "os_key", "") or "-"),
+                (getattr(probes.get(host.id), "pkg_manager", "") or "-"),
+                "-",
+                "-",
+                "-",
+                _repo_unavailable_hint(problem, drivers_root),
+            )
+            for host in target_hosts
+        ]
+        _echo_rows(rows)
+    click.echo(_repo_unavailable_hint(problem, drivers_root), err=True)
+
+
 @driver.command(
     name="scan",
     help="只读探测：每台主机的 OS 键、已装驱动版本、启动盘归属，并按仓库给出结论。",
@@ -157,7 +206,9 @@ def driver() -> None:
 @drivers_option
 @hosts_option
 @host_file_option
-@click.option("-v", "--vendor", "vendors", multiple=True, help="只看这些厂商（缺省=仓库里全部厂商）")
+@click.option(
+    "-v", "--vendor", "vendors", multiple=True, help="只看这些厂商（缺省=仓库里全部厂商）"
+)
 @format_option
 @workspace_option
 @settings_option
@@ -180,7 +231,22 @@ def driver_scan(
     document = ctx.inventory(inventory)
     selected = load_selected_hosts(host_file, hosts)
     target_hosts = ctx.hosts_of(document, selected=selected)
-    repo = _repository(drivers_root)
+    repo = DriverRepository(drivers_root)
+    problems = repo.verify()
+    if problems:
+        _report_repo_unavailable(
+            target_hosts, problems, ctx, drivers_root, output_format=output_format
+        )
+        raise SystemExit(EXIT_ERROR)
+    if not repo.vendors():
+        _report_repo_unavailable(
+            target_hosts,
+            ("驱动仓库是空的（没有任何 driver.yaml）",),
+            ctx,
+            drivers_root,
+            output_format=output_format,
+        )
+        raise SystemExit(EXIT_ERROR)
 
     vendor_keys = tuple(v.strip().lower() for v in vendors if v.strip()) or repo.vendors()
     modules = modules_for(repo, vendor_keys)
@@ -213,7 +279,9 @@ def driver_scan(
 @drivers_option
 @hosts_option
 @host_file_option
-@click.option("-v", "--vendor", "vendor", required=True, help="厂商键（小写，如 linkdata / broadcom）")
+@click.option(
+    "-v", "--vendor", "vendor", required=True, help="厂商键（小写，如 linkdata / broadcom）"
+)
 @click.option(
     "--version",
     "target_version",

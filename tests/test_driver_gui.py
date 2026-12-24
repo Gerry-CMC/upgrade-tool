@@ -124,6 +124,22 @@ def test_driver_worker_is_exported() -> None:
     assert hasattr(driver_worker, "DriverWorker")
 
 
+def test_driver_repo_problem_rows_keep_host_side_facts() -> None:
+    """驱动仓库不可用：界面行仍给出主机侧 OS 键（不让用户只看到一段 traceback）。"""
+    from types import SimpleNamespace
+
+    from gui.driver_worker import _driver_repo_problem_rows
+
+    hosts = [SimpleNamespace(id="srv-a"), SimpleNamespace(id="srv-b")]
+    probes = {"srv-a": SimpleNamespace(os_key="el8-x86_64"), "srv-b": None}
+    rows = _driver_repo_problem_rows(hosts, probes, "缺少索引文件 DRIVERS.sha256")
+    assert len(rows) == 2
+    assert all(len(row) == 8 for row in rows)
+    assert rows[0][0] == "srv-a" and rows[0][2] == "el8-x86_64"
+    assert "驱动仓库不可用" in rows[0][7]
+    assert rows[1][2] == "-"
+
+
 def test_driver_worker_scan_row_columns_match_table() -> None:
     """``_driver_plan_row`` 产出的列数与界面表头一致（7 列）——防列序漂移。"""
     from types import SimpleNamespace

@@ -158,6 +158,52 @@ def test_scan_json_output_is_parsable(ctx_and_repo: tuple[_FakeCtx, Path]) -> No
     assert payload[0]["target_version"] == "2.0.0.105"
 
 
+def test_scan_without_driver_repo_still_probes_hosts(
+    ctx_and_repo: tuple[_FakeCtx, Path], tmp_path: Path
+) -> None:
+    """驱动仓库缺失：不抛 traceback，**仍探测主机侧**（OS 键 / 包管理器）并给出修复提示。"""
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(tmp_path / "no-such-drivers"),
+        ],
+    )
+    assert result.exit_code == 1, result.output
+    assert "srv-001" in result.output
+    assert "el8-x86_64" in result.output  # 主机侧 OS 键仍读到了
+    joined = result.output
+    assert "build_driver_index.py" in joined
+    assert "Traceback" not in joined
+
+
+def test_scan_without_driver_repo_json_is_parsable(
+    ctx_and_repo: tuple[_FakeCtx, Path], tmp_path: Path
+) -> None:
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(tmp_path / "no-such-drivers"),
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload[0]["host_id"] == "srv-001"
+    assert payload[0]["os_key"] == "el8-x86_64"
+    assert payload[0]["code"] == "DRIVER_REPO_UNAVAILABLE"
+
+
 def test_install_dry_run_never_calls_executor(
     ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
