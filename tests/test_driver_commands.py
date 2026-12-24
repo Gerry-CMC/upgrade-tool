@@ -53,3 +53,10 @@ def test_boot_device_bdfs_is_the_single_existing_implementation() -> None:
 def test_pkg_manager_probe_mentions_both_managers() -> None:
     assert "rpm" in commands.PKG_MANAGER and "dpkg" in commands.PKG_MANAGER
     assert "echo none" in commands.PKG_MANAGER
+
+
+def test_pci_inventory_is_sysfs_only_read_only() -> None:
+    cmd = commands.PCI_INVENTORY
+    assert "/sys/bus/pci/devices" in cmd
+    for verb in ("rm ", "dd ", "mkfs", "rpm ", "dpkg ", "> /"):
+        assert verb not in cmd

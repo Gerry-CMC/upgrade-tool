@@ -21,6 +21,7 @@ from typing_extensions import Self
 from ..constants import SHA256_PATTERN
 from ..core.models.base import FrozenSchemaModel
 from ..versioning import is_parsable_version
+from .pci import normalize_pci_id
 
 SUPPORTED_DRIVER_SCHEMA_VERSIONS: Final[frozenset[int]] = frozenset({1})
 
@@ -57,6 +58,8 @@ class DriverCode(StrEnum):
     OS_UNSUPPORTED = "OS_UNSUPPORTED"
     PACKAGE_NOT_FOUND = "PACKAGE_NOT_FOUND"
     PACKAGE_FORMAT_MISMATCH = "PACKAGE_FORMAT_MISMATCH"
+    CARD_STATE_UNKNOWN = "CARD_STATE_UNKNOWN"
+    CARD_NOT_PRESENT = "CARD_NOT_PRESENT"
     PACKAGE_SHA256_MISMATCH = "PACKAGE_SHA256_MISMATCH"
     UPLOAD_FAILED = "UPLOAD_FAILED"
     BOOT_STATE_UNKNOWN = "BOOT_STATE_UNKNOWN"
@@ -75,6 +78,8 @@ DRIVER_CODE_LABELS: Final[dict[DriverCode, str]] = {
     DriverCode.OS_UNSUPPORTED: "目标机 OS 未识别",
     DriverCode.PACKAGE_NOT_FOUND: "仓库中没有匹配该 OS 的驱动包",
     DriverCode.PACKAGE_FORMAT_MISMATCH: "包格式与目标机包管理器不符",
+    DriverCode.CARD_STATE_UNKNOWN: "读不到目标机 PCI 设备表（按不安全处理）",
+    DriverCode.CARD_NOT_PRESENT: "该主机上没有该驱动支持的产品卡",
     DriverCode.PACKAGE_SHA256_MISMATCH: "驱动包哈希不符",
     DriverCode.UPLOAD_FAILED: "驱动包上传失败",
     DriverCode.BOOT_STATE_UNKNOWN: "无法确认启动盘归属（按不安全处理）",
@@ -148,7 +153,20 @@ class DriverManifest(FrozenSchemaModel):
         description="驱动包目录名（由 osinfo.os_key 产出，必须与目录逐字一致）",
     )
     arch: str = Field(min_length=1, pattern=r"^[a-z0-9_]+$")
+    pci_ids: tuple[str, ...] = Field(
+        default_factory=tuple,
+        max_length=64,
+        description="支持的产品卡 PCI 身份（vvvv:dddd 或 vvvv:dddd:svvv:sddd）；空 = 不限卡",
+    )
     package: DriverPackage
+
+    @field_validator("pci_ids", mode="before")
+    @classmethod
+    def _pci_ids_normalised(cls, value: Any) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        items = [value] if isinstance(value, str) else list(value)
+        return tuple(sorted({normalize_pci_id(str(item)) for item in items}))
 
     @model_validator(mode="before")
     @classmethod

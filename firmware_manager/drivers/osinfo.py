@@ -58,7 +58,7 @@ def os_key(os_id: str, version_id: str, arch: str) -> str:
     family = _FAMILY.get(ident, ident)
     if not family:
         return ""
-    version = (version_id or "").strip()
+    version = (version_id or "").strip().lower()
     if version and family not in _FULL_VERSION_FAMILIES:
         version = version.split(".")[0]
     head = f"{family}{version}" if version else family

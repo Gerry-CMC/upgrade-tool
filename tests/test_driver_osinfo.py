@@ -36,3 +36,7 @@ def test_missing_version_yields_family_only() -> None:
 
 def test_empty_identity_yields_empty_key() -> None:
     assert os_key("", "8", "x86_64") == ""
+
+
+def test_version_segment_is_lowercased() -> None:
+    assert os_key("kylin", "V10", "x86_64") == "kylinv10-x86_64"

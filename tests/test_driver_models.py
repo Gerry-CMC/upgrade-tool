@@ -104,5 +104,20 @@ def test_driver_code_is_a_closed_set() -> None:
         "INSTALL_FAILED",
         "VERIFY_VERSION_MISMATCH",
         "PERM_DENIED",
+        "CARD_STATE_UNKNOWN",
+        "CARD_NOT_PRESENT",
     ):
         assert expected in names
+
+
+def test_manifest_pci_ids_are_optional_and_normalised() -> None:
+    manifest = DriverManifest.model_validate(
+        _with(pci_ids=["0x1000:0x10E2", "1ff2:30a2", "1000:10e2"])
+    )
+    assert manifest.pci_ids == ("1000:10e2", "1ff2:30a2")
+    assert DriverManifest.model_validate(GOOD).pci_ids == ()
+
+
+def test_manifest_pci_ids_reject_garbage() -> None:
+    with pytest.raises(ValidationError):
+        DriverManifest.model_validate(_with(pci_ids=["1000"]))

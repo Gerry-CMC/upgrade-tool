@@ -69,3 +69,13 @@ def render_module_version(module: str) -> str:
 
 def render_module_loaded(module: str) -> str:
     return MODULE_LOADED.format(module=module)
+
+
+#: 目标机 PCI 设备表（只读）：每行 ``vvvv:dddd:svvv:sddd``（子系统读不到时该段为空）。
+#: 产品卡匹配用 —— 与 ``driver.yaml`` 的 ``pci_ids`` 同一套写法（见 ``drivers/pci.py``）。
+PCI_INVENTORY: Final[str] = (
+    "for d in /sys/bus/pci/devices/*; do "
+    'v=$(cat "$d/vendor" 2>/dev/null); dv=$(cat "$d/device" 2>/dev/null); '
+    'sv=$(cat "$d/subsystem_vendor" 2>/dev/null); sd=$(cat "$d/subsystem_device" 2>/dev/null); '
+    "printf '%s:%s:%s:%s\\n' \"${v#0x}\" \"${dv#0x}\" \"${sv#0x}\" \"${sd#0x}\"; done"
+)
