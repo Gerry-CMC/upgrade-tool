@@ -906,7 +906,7 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <p>主机级<strong>产品卡内核驱动</strong>（rpm/deb）的扫描与安装 —— 与固件流程完全分开：</p>
 <ul>
 <li>不建 Job/Task、不写固件库；产物只落 <code>workspace/logs/DRV-*/</code>；</li>
-<li>每台主机、每个厂商一份驱动（主机级，不是设备级）。</li>
+<li>每台主机、每个驱动（厂商 + 内核模块，如 <code>linkdata</code> 的 <code>ps3stor</code>）一份（主机级，不是设备级）。</li>
 </ul>
 <table>
 <thead>
@@ -922,7 +922,11 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 </tr>
 <tr>
 <td><strong>厂商</strong></td>
-<td>厂商键（小写，如 <code>linkdata</code>）；点「① 扫描驱动状态」后自动填充</td>
+<td>厂商键（小写，如 <code>linkdata</code>）；<strong>可留空 = 全部厂商</strong>，填了就只看这个厂商；点「① 扫描驱动状态」后自动填充</td>
+</tr>
+<tr>
+<td><strong>目标矩阵</strong></td>
+<td>选一份 <code>config/driver_targets/</code> 下的目标矩阵；首项「（仓库全量 latest）」= 仓库里每个驱动都装该 OS 的最高版本</td>
 </tr>
 <tr>
 <td><strong>上传驱动…</strong></td>
@@ -938,10 +942,10 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 </tr>
 </tbody>
 </table>
-<p>表格列：主机 / 厂商 / OS 键 / 已装版本 / 目标版本 / 动作 / 结果 / 说明。</p>
+<p>表格列：主机 / 厂商 / 模块 / OS 键 / 已装版本 / 目标版本 / 动作 / 结果 / 说明。</p>
 <p><strong>第一次用要先准备两样</strong>（否则「① 扫描驱动状态」只会告诉你缺什么）：</p>
 <ol>
-<li><strong>驱动仓库</strong>：把驱动包放到 <code>drivers/&lt;厂商&gt;/&lt;os_key&gt;/&lt;版本&gt;/</code>（<code>driver.yaml</code> + rpm/deb 文件，
+<li><strong>驱动仓库</strong>：把驱动包放到 <code>drivers/&lt;厂商&gt;/&lt;内核模块&gt;/&lt;os_key&gt;/&lt;版本&gt;/</code>（<code>driver.yaml</code> + rpm/deb 文件，
    写法见仓库里 <code>firmware_manager/drivers/README.md</code>），再按该文档生成 <code>DRIVERS.sha256</code> 索引 ——
    或者直接点页签上的「上传驱动…」（见下）；</li>
 <li><strong>先扫描过一次设备</strong>（主窗口「扫描设备」）：判断「卡下系统」要用设备表里的
@@ -958,6 +962,11 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <li>同一个 厂商 + OS 键 + 版本 再传一次等于覆盖（旧包文件会被清掉）。</li>
 </ol>
 <p>入库成功后再点「① 扫描驱动状态」，新版本会出现在「目标版本」列里。</p>
+<p><strong>「目标矩阵」是什么</strong>：一份放在 <code>config/driver_targets/</code> 下的声明式配置，写清「哪个厂商的哪个内核模块，
+在各 OS 键上装哪个版本」（没点名的走默认，默认就是该 OS 的最高版本）。下拉里选它，扫描/安装就按它走，
+一条命令能同时覆盖多厂商 × 多 OS 的多台主机；选首项「（仓库全量 latest）」则等于仓库里每个驱动都装该 OS
+最高版本。矩阵里的版本必须是仓库里已有的，缺一个整份不用（不会带着半个范围去连主机）。
+注意：矩阵钉的版本比主机已装的还旧时会被阻断（本工具不做降级）。</p>
 <p><strong>「① 扫描驱动状态」扫的是什么</strong>：只读探测<strong>每台主机的驱动现状</strong>（OS 键、包管理器、
 <code>modinfo</code> 读到的已装模块版本、启动盘在哪个控制器上），再拿驱动仓库里的版本对一遍，
 给出「能装 / 已达标 / 阻断」的结论 —— 不装包、不上传、不写硬件。

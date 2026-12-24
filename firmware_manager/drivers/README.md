@@ -8,19 +8,26 @@
 
 ---
 
-## 1. 目录布局（三层，缺一层就找不到）
+## 1. 目录布局（四层，缺一层就找不到）
 
 ```
 drivers/                          ← 仓库根（界面「驱动仓库」输入框、CLI --drivers 都指它）
 ├── DRIVERS.sha256                ← 完整性清单，由脚本生成，**不要手改**
 └── <vendor>/                     ← 厂商键，小写（Linkdata、linkdata 视为同一个）
-    └── <os_key>/                 ← 目标机 OS 键，见 §2
-        └── <version>/            ← 驱动版本（语义序，见 §4）
-            ├── driver.yaml       ← 清单（见 §3）
-            └── <包文件>           ← rpm 或 deb，与 driver.yaml **同目录**
+    └── <module>/                 ← 内核模块名，小写（= driver.yaml 的 module，如 ps3stor）
+        └── <os_key>/             ← 目标机 OS 键，见 §2
+            └── <version>/        ← 驱动版本（语义序，见 §6）
+                ├── driver.yaml   ← 清单（见 §3）
+                └── <包文件>       ← rpm 或 deb，与 driver.yaml **同目录**
 ```
 
-同一 `<vendor>/<os_key>/` 下可以放多个版本，工具取**语义序最高**的那一版。
+同一 `<vendor>/<module>/<os_key>/` 下可以放多个版本，工具取**语义序最高**的那一版。
+一台主机上可能同时装多个厂商/模块的驱动（如 Linkdata 的 `ps3stor` + Broadcom 的
+`mpt3sas`），所以**模块名必须是目录的一层**：目录名、`driver.yaml` 的 `module`、
+`modinfo` 查的名字三者逐字一致（小写）。
+
+> 旧版的三层布局（`drivers/<vendor>/<os_key>/<version>/`）从本版本起**不再识别**，
+> 体检会直接报「旧版三层布局不被识别…请重新入库」，不会静默当空仓库。
 
 ## 2. `os_key` 怎么算
 
@@ -43,7 +50,7 @@ drivers/                          ← 仓库根（界面「驱动仓库」输入
 
 ```yaml
 schema_version: 1
-id: linkdata-el8-x86_64-1.2.3          # 唯一标识，最长 128
+id: linkdata-ps3stor-el8-x86_64-1.2.3  # 唯一标识，最长 128（缺省 = <vendor>-<module>-<os_key>-<version>）
 vendor: Linkdata                       # 厂商（大小写随便，目录名用小写）
 module: ps3stor                        # 内核模块名：modinfo / lsmod 用它查已装版本
 version: 1.2.3                         # 版本 = 模块 version 字段；必须可被 version_compare 解析
@@ -92,7 +99,7 @@ Verify: PASS
 | --- | --- |
 | 缺 `DRIVERS.sha256` | `仓库缺少完整性清单 DRIVERS.sha256` |
 | 索引里的文件不存在 | `索引登记的文件缺失：…` |
-| 文件被改过 | `哈希不符：linkdata/el8-x86_64/1.2.3/ps3stor-….rpm` |
+| 文件被改过 | `哈希不符：linkdata/ps3stor/el8-x86_64/1.2.3/ps3stor-….rpm` |
 | 目录里有未登记的 `driver.yaml` | `驱动清单未登记（未在 DRIVERS.sha256 中）` |
 | 清单字段非法 / 出现禁用键 | `driver.yaml 非法：…` |
 
@@ -106,25 +113,61 @@ python -c "import sys;sys.path.insert(0,'.');from pathlib import Path;from firmw
 ## 4.1 不想手工摆目录：界面「上传驱动…」/ CLI `driver upload`
 
 「驱动」页签的「上传驱动…」按钮和 `fwmanager driver upload` 是与上面等价的**自动入库**：
-给定一个本地 `.rpm` / `.deb`，工具会建好 `<vendor>/<os_key>/<version>/`、拷包、
+给定一个本地 `.rpm` / `.deb`，工具会建好 `<vendor>/<module>/<os_key>/<version>/`、拷包、
 写 `driver.yaml` 并**整仓重建** `DRIVERS.sha256`（做完自检必须零问题，否则报错不留半成品）。
 
 ```bash
 fwmanager driver upload \
   --package ps3stor-1.2.3-1.el8.x86_64.rpm \
   --vendor Linkdata --os-key el8-x86_64 --version 1.2.3 --module ps3stor
-# 已入库：drivers/linkdata/el8-x86_64/1.2.3/driver.yaml
-# 包：drivers/linkdata/el8-x86_64/1.2.3/ps3stor-1.2.3-1.el8.x86_64.rpm
+# 已入库：drivers/linkdata/ps3stor/el8-x86_64/1.2.3/driver.yaml
+# 包：drivers/linkdata/ps3stor/el8-x86_64/1.2.3/ps3stor-1.2.3-1.el8.x86_64.rpm
 # 索引：drivers/DRIVERS.sha256（2 条）
 ```
 
 可选 `--drivers <仓库根>`（默认 `drivers`）、`--name <包名>`（缺省按文件名推导）。
-同一个 `vendor + os_key + version` 再传一次 = 覆盖；包文件名变了会把旧包文件删掉。
+同一个 `vendor + module + os_key + version` 再传一次 = 覆盖；包文件名变了会把旧包文件删掉。
 
-## 5. 版本选择与安装行为
+## 5. 驱动目标矩阵（一条命令覆盖多厂商 × 多 OS）
 
-- 选择：同 `vendor` + `os_key` 取 `version_compare` 语义序最高版（**不是字符串排序**，
-  `2.9.0.1` 会排在 `2.10.0.6` 前面）；CLI `--version` 点名时必须精确命中，找不到不猜。
+**该装哪个版本**由一份声明式 YAML 说了算：`config/driver_targets/<名>.yaml`
+（用户自撰配置，**不随安装包交付**，手工放到运行目录的 `config/driver_targets/` 下）。
+
+```yaml
+schema_version: 1
+name: prod-mix
+drivers:
+  - vendor: linkdata
+    module: ps3stor
+    default: latest            # 没点名的 OS 键走它
+    targets:
+      el8-x86_64: "2.0.0.105"  # 钉死版本（必须在仓库里存在）
+      ubuntu22.04-x86_64: latest
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `vendor` / `module` | 对应仓库前两层目录（小写） |
+| `default` | 该驱动在未点名 OS 键上的取值，缺省 `latest` |
+| `targets` | `os_key → 版本` 或 `latest`；`latest` = 取仓库里该 `(vendor, module, os_key)` 语义序最高的版本 |
+
+- 不给 `--matrix` = **隐式矩阵**：仓库里全部 `(vendor, module)` × `latest`（一台主机上该装几个驱动就装几个）；
+- `--matrix prod-mix` 按名字找 `config/driver_targets/prod-mix.yaml`；`--matrix <路径>` 直接给文件；
+- 落主机之前先把矩阵点名的驱动/版本对一遍仓库，**缺一个就整份拒用**（不碰主机）；
+- `-v/--vendor` 只是**过滤**矩阵里的厂商（可给多个，缺省 = 全部）；
+- **钉旧版本会被 `DOWNGRADE_NOT_SUPPORTED` 阻断**：本工具只做安装/升级，不做降级 —— 要装旧版请先在目标机上卸载。
+
+```bash
+fwmanager driver scan -i inventory.yaml --matrix prod-mix            # 只看计划
+fwmanager driver install -i inventory.yaml --matrix prod-mix         # 确认后真装
+```
+
+## 6. 版本选择与安装行为
+
+- 选择：同 `vendor` + `module` + `os_key` 取 `version_compare` 语义序最高版（**不是字符串排序**，
+  `2.9.0.1` 会排在 `2.10.0.6` 前面）；目标矩阵点名的版本必须精确命中，找不到不猜。
+- 范围：`vendor × module` 来自目标矩阵（或仓库全量 latest，见 §5）；同一台主机上的
+  多个驱动**串行**安装（并发跑两个 rpm/dpkg 会抢包管理器锁），跨主机按 `max_hosts` 并发。
 - 装之前先探针（`drivers/probe.py`）：`/etc/os-release`、`uname -m`、包管理器三态、
   `modinfo` 已装版本、`lsmod` 是否加载、启动盘控制器 BDF。
 - 安装命令逐字固定：
@@ -135,7 +178,7 @@ fwmanager driver upload \
   `VERIFY_VERSION_MISMATCH`。
 - **不自动重启**：新驱动要重启才加载，结果里只回传 `reboot_required`。
 
-## 6. 阻断/失败码（`DriverCode`，中文名见 `DRIVER_CODE_LABELS`）
+## 7. 阻断/失败码（`DriverCode`，中文名见 `DRIVER_CODE_LABELS`）
 
 | 码 | 含义 | 阶段 |
 | --- | --- | --- |
