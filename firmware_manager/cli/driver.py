@@ -7,10 +7,11 @@
 * 只做「安装/升级 + 安装后版本校验」，**不含卸载 / 降级 / 回滚**，**不自动重启**；
 * 卡下系统（操作系统所在盘挂在受管卡下）一律阻断，不做 ``.ko`` 拷贝 / initramfs 重建。
 
-两个子命令：
+三个子命令：
 
 * ``driver scan``：只读探针 + 按仓库给的结论（什么都不会装）；
-* ``driver install``：同样的探针与决策表，``--dry-run`` 只出计划，不加则真装。
+* ``driver install``：同样的探针与决策表，``--dry-run`` 只出计划，不加则真装；
+* ``driver upload``：把本地 rpm/deb 入库（建目录 / 写 driver.yaml / 重建 DRIVERS.sha256）。
 """
 
 from __future__ import annotations
@@ -371,6 +372,54 @@ def driver_install(
     if job.failed or blocked:
         raise SystemExit(EXIT_ERROR)
     raise SystemExit(EXIT_OK)
+
+
+@driver.command(
+    name="upload",
+    help="把本地 rpm/deb 驱动包入库：建目录 → 写 driver.yaml → 重建 DRIVERS.sha256。",
+)
+@drivers_option
+@click.option(
+    "--package",
+    "package_file",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="要入库的 .rpm / .deb 文件",
+)
+@click.option("--vendor", "vendor", required=True, help="厂商（大小写随便，目录用小写）")
+@click.option("--os-key", "os_key", required=True, help="OS 键（如 el8-x86_64），必须以 -<arch> 结尾")
+@click.option("--version", "driver_version", required=True, help="驱动版本（= 模块 version 字段）")
+@click.option("--module", "module", required=True, help="内核模块名（modinfo 查的那个，如 ps3stor）")
+@click.option("--name", "package_name", default="", help="包名（缺省按文件文件名推导）")
+def driver_upload(
+    drivers_root: Path,
+    package_file: Path,
+    vendor: str,
+    os_key: str,
+    driver_version: str,
+    module: str,
+    package_name: str,
+) -> None:
+    """本地包入库（纯文件操作，不需要 inventory / 主机 / SSH）。"""
+    from ..drivers.publish import DriverDraft, publish_driver
+
+    draft = DriverDraft(
+        vendor=vendor,
+        module=module,
+        version=driver_version,
+        os_key=os_key,
+        package_file=package_file,
+        package_name=package_name,
+    )
+    try:
+        result = publish_driver(drivers_root, draft)
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"已入库：{result.manifest_path}")
+    click.echo(f"包：{result.package_path}")
+    click.echo(f"索引：{result.index_path}（{result.index_entries} 条）")
+    if result.overwritten:
+        click.echo("（同名版本已覆盖）")
 
 
 __all__ = ["driver"]

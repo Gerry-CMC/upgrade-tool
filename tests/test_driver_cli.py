@@ -15,7 +15,7 @@ from firmware_manager.constants import DeviceType
 from firmware_manager.core.models.device import Device
 from firmware_manager.core.models.host import Host
 from firmware_manager.drivers.probe import HostProbe
-from firmware_manager.drivers.repository import write_driver_index
+from firmware_manager.drivers.repository import DriverRepository, write_driver_index
 from firmware_manager.hashing import sha256_bytes
 from firmware_manager.paths import Layout
 
@@ -115,13 +115,14 @@ def ctx_and_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[_Fake
     return ctx, drivers_root
 
 
-def test_driver_group_is_registered_and_has_two_commands() -> None:
+def test_driver_group_is_registered_and_has_three_commands() -> None:
     assert "driver" in cli.commands
     group = cli.commands["driver"]
-    assert set(group.commands) == {"scan", "install"}
+    assert set(group.commands) == {"scan", "install", "upload"}
     result = CliRunner().invoke(cli, ["driver", "--help"])
     assert result.exit_code == 0
     assert "scan" in result.output and "install" in result.output
+    assert "upload" in result.output
 
 
 def test_scan_reports_plan_without_installing(ctx_and_repo: tuple[_FakeCtx, Path]) -> None:
@@ -231,3 +232,59 @@ def test_install_dry_run_never_calls_executor(
     )
     assert result.exit_code == 0, result.output
     assert "INSTALL" in result.output
+
+
+def test_driver_upload_creates_repo_content_and_index(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    package = tmp_path / "ps3stor-1.2.3-1.el8.x86_64.rpm"
+    package.write_bytes(b"FAKE-RPM")
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "upload",
+            "--drivers",
+            str(root),
+            "--package",
+            str(package),
+            "--vendor",
+            "Linkdata",
+            "--os-key",
+            "el8-x86_64",
+            "--version",
+            "1.2.3",
+            "--module",
+            "ps3stor",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "已入库" in result.output
+    assert (root / "DRIVERS.sha256").is_file()
+    assert DriverRepository(root).verify() == ()
+
+
+def test_driver_upload_reports_bad_version_as_click_error(tmp_path: Path) -> None:
+    package = tmp_path / "ps3stor-1.2.3-1.el8.x86_64.rpm"
+    package.write_bytes(b"FAKE-RPM")
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "upload",
+            "--drivers",
+            str(tmp_path / "drivers"),
+            "--package",
+            str(package),
+            "--vendor",
+            "Linkdata",
+            "--os-key",
+            "el8-x86_64",
+            "--version",
+            "v1.2 beta",
+            "--module",
+            "ps3stor",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "Traceback" not in result.output
+    assert "校验未通过" in result.output
