@@ -15,10 +15,12 @@ QWidget 子类实现，不要再加 Mixin」——``MainWindow`` 只负责装配
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -83,6 +85,13 @@ class DriverTab(QWidget):
             "厂商键（小写，如 linkdata / broadcom）；点「① 扫描驱动状态」后自动填充"
         )
         bar.addWidget(self.driver_vendor_combo)
+
+        self.driver_upload_button = window._button(
+            "上传驱动…",
+            self._on_upload,
+            "把本地 rpm/deb 驱动包入库：自动建目录、写 driver.yaml、重建 DRIVERS.sha256",
+        )
+        bar.addWidget(self.driver_upload_button)
 
         self.driver_scan_button = window._button(
             "① 扫描驱动状态", self._on_scan, "只读探测：不装、不传、不写硬件"
@@ -184,6 +193,66 @@ class DriverTab(QWidget):
                 mode="install",
             )
         )
+
+    def _on_upload(self) -> None:
+        """「上传驱动…」：本地 rpm/deb 入库（建目录 → 写 driver.yaml → 重建 DRIVERS.sha256）。"""
+        from firmware_manager.drivers.publish import publish_driver
+        from firmware_manager.drivers.repository import DriverRepository, DriverRepositoryError
+        from gui.driver_upload import DriverUploadDialog
+        from gui.ui_threads import run_ui_background
+
+        root = Path((self.drivers_root_edit.text() or "").strip() or "drivers")
+        try:
+            repo_vendors = DriverRepository(root).vendors()
+        except DriverRepositoryError:
+            repo_vendors = ()
+        dialog = DriverUploadDialog(
+            self,
+            drivers_root=str(root),
+            vendors=self._known_vendors(),
+            repo_vendors=repo_vendors,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        draft = dialog.draft()
+        try:
+            result = run_ui_background(self, lambda: publish_driver(root, draft))
+        except Exception as exc:
+            self._log_line(f"✗ 驱动入库失败：{exc}")
+            self._window._warn(f"驱动入库失败：{exc}")
+            return
+        self._log_line(
+            f"✓ 驱动已入库：{result.manifest_path}\n"
+            f"  包：{result.package_path}\n"
+            f"  索引：{result.index_path}（{result.index_entries} 条，已重建）"
+        )
+        if result.overwritten:
+            self._log_line("  同名版本已覆盖（旧包文件已清理）")
+        vendor_key = draft.vendor.strip().lower()
+        self._remember_vendor(vendor_key)
+        self._window._set_status(f"驱动已入库：{vendor_key} / {draft.os_key} / {draft.version}")
+
+    def _known_vendors(self) -> tuple[str, ...]:
+        """产品配置表里的厂商键（小写去重）—— 只作下拉候选，不强制。"""
+        catalog = getattr(self._window, "_catalog", None)
+        if catalog is None:
+            return ()
+        names = (
+            str(getattr(product, "vendor", "")).strip().lower()
+            for product in catalog.enabled_products
+        )
+        return tuple(dict.fromkeys(name for name in names if name))
+
+    def _remember_vendor(self, vendor_key: str) -> None:
+        """入库成功后把厂商放进页签的厂商下拉并选中（下一步就是扫描/安装）。"""
+        if not vendor_key:
+            return
+        existing = {
+            self.driver_vendor_combo.itemText(i) for i in range(self.driver_vendor_combo.count())
+        }
+        if vendor_key not in existing:
+            self.driver_vendor_combo.addItem(vendor_key)
+        self.driver_vendor_combo.setCurrentText(vendor_key)
 
     def _on_done(self, payload: dict) -> None:
         # 失败路径的 finished_ok 只有 {"ok": False, "error": ...} —— 不能当「完成」写日志

@@ -55,6 +55,14 @@ if page is not None:
     drivers_root = page.drivers_root_edit.text()
     vendor_editable = page.driver_vendor_combo.isEditable()
     log_readonly = page.driver_log.isReadOnly()
+upload = {{}}
+if page is not None:
+    from gui.driver_upload import DriverUploadDialog
+    dlg = DriverUploadDialog(w, drivers_root="drivers", vendors=("linkdata",))
+    upload = {{
+        "ok_enabled": dlg.ok_button.isEnabled(),
+        "has_package_edit": dlg.package_edit is not None,
+    }}
 print({_MARK!r} + json.dumps({{
     "tabs": tabs,
     "has_page": page is not None,
@@ -63,6 +71,7 @@ print({_MARK!r} + json.dumps({{
     "drivers_root": drivers_root,
     "vendor_editable": vendor_editable,
     "log_readonly": log_readonly,
+    "upload": upload,
 }}, ensure_ascii=False))
 """
     proc = subprocess.run(
@@ -161,6 +170,16 @@ def test_driver_worker_scan_row_columns_match_table() -> None:
     assert row[0] == "srv-a"
     assert row[1] == "linkdata"
     assert row[4] == "1.2.3"
+
+
+def test_driver_tab_has_upload_button(driver_ui: dict) -> None:
+    joined = " | ".join(driver_ui["buttons"])
+    assert "上传驱动…" in joined
+
+
+def test_driver_tab_can_open_upload_dialog(driver_ui: dict) -> None:
+    assert driver_ui["upload"]["has_package_edit"] is True
+    assert driver_ui["upload"]["ok_enabled"] is False
 
 
 def test_driver_upload_dialog_starts_with_ok_disabled_and_shows_target() -> None:
