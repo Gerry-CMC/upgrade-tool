@@ -18,6 +18,7 @@ from typing import Any
 from ..adapters.base import _parse_bdf_tokens
 from . import commands
 from .osinfo import os_key, parse_os_release
+from .pci import parse_pci_inventory
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,8 @@ class HostProbe:
     module_loaded: dict[str, bool] = field(default_factory=dict)
     boot_bdfs: tuple[str, ...] = ()
     boot_state_known: bool = False
+    pci_ids: tuple[str, ...] = ()
+    pci_state_known: bool = False
 
     @property
     def os_key(self) -> str:
@@ -79,6 +82,9 @@ def probe_host(
     boot_bdfs = tuple(sorted(_parse_bdf_tokens(boot_text)))
     boot_state_known = bool(boot_bdfs)
 
+    pci_ids = parse_pci_inventory(_text(executor, commands.PCI_INVENTORY, timeout))
+    pci_state_known = bool(pci_ids)
+
     module_versions: dict[str, str | None] = {}
     module_loaded: dict[str, bool] = {}
     for module in modules:
@@ -99,4 +105,6 @@ def probe_host(
         module_loaded=module_loaded,
         boot_bdfs=boot_bdfs,
         boot_state_known=boot_state_known,
+        pci_ids=pci_ids,
+        pci_state_known=pci_state_known,
     )

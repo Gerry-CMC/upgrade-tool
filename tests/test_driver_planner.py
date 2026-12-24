@@ -26,12 +26,14 @@ def _add_package(
     fmt: str = "rpm",
     module: str = "ps3stor",
     arch: str = "x86_64",
+    pci_ids: tuple[str, ...] = (),
 ) -> None:
     folder = root / vendor / module / os_key / version
     folder.mkdir(parents=True, exist_ok=True)
     package_name = f"{module}-{version}-1.{os_key.split('-')[0]}.{arch}.{fmt}"
     payload = f"PKG-{vendor}-{version}".encode()
     (folder / package_name).write_bytes(payload)
+    pci_block = ("pci_ids:\n" + "".join(f"  - {item}\n" for item in pci_ids)) if pci_ids else ""
     (folder / "driver.yaml").write_text(
         "schema_version: 1\n"
         f"id: {vendor}-{module}\n"
@@ -40,6 +42,7 @@ def _add_package(
         f"version: {version}\n"
         f"os_key: {os_key}\n"
         f"arch: {arch}\n"
+        f"{pci_block}"
         "package:\n"
         f"  format: {fmt}\n"
         f"  name: {module}\n"
@@ -234,3 +237,47 @@ def test_plan_matrix_expands_specs_then_hosts(repo: DriverRepository) -> None:
         ("srv-001", "ps3stor", "2.0.0.105"),
         ("srv-002", "ps3stor", "2.0.0.105"),
     ]
+
+
+def test_card_present_proceeds_to_install(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    _add_package(root, pci_ids=("1000:10e2",))
+    write_driver_index(root)
+    probe = _probe(pci_ids=("1000:10e2:1000:4010", "8086:1234"), pci_state_known=True)
+    entry = _plan(probe, DriverRepository(root))
+    assert entry.action == "INSTALL"
+
+
+def test_card_absent_skips(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    _add_package(root, pci_ids=("1000:10e2",))
+    write_driver_index(root)
+    probe = _probe(pci_ids=("8086:1234",), pci_state_known=True)
+    entry = _plan(probe, DriverRepository(root))
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.CARD_NOT_PRESENT)
+
+
+def test_card_state_unknown_blocks(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    _add_package(root, pci_ids=("1000:10e2",))
+    write_driver_index(root)
+    entry = _plan(_probe(pci_ids=(), pci_state_known=False), DriverRepository(root))
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.CARD_STATE_UNKNOWN)
+
+
+def test_card_check_comes_before_boot_state(tmp_path: Path) -> None:
+    """卡都不在就别拿「启动盘未知」当理由 —— 顺序是契约。"""
+    root = tmp_path / "drivers"
+    _add_package(root, pci_ids=("1000:10e2",))
+    write_driver_index(root)
+    probe = _probe(
+        pci_ids=("8086:1234",), pci_state_known=True, boot_bdfs=(), boot_state_known=False
+    )
+    entry = _plan(probe, DriverRepository(root))
+    assert entry.code == DriverCode.CARD_NOT_PRESENT
+
+
+def test_manifest_without_pci_ids_matches_any_host(repo: DriverRepository) -> None:
+    """旧清单（没写 pci_ids）行为不变：不按卡过滤。"""
+    entry = _plan(_probe(pci_ids=(), pci_state_known=False), repo)
+    assert entry.action == "INSTALL"

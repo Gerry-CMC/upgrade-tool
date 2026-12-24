@@ -124,3 +124,23 @@ def test_probe_empty_boot_output_is_not_known() -> None:
         _FakeExecutor(responses), host_id="srv-001", modules=("ps3stor",), timeout=60
     )
     assert probe.boot_state_known is False
+
+
+def test_probe_reads_pci_inventory() -> None:
+    responses = _rhel_responses()
+    responses[commands.PCI_INVENTORY] = (0, "0x1000:0x10e2:0x1000:0x4010\n0x1ff2:0x30a2::\n")
+    probe = probe_host(
+        _FakeExecutor(responses), host_id="srv-001", modules=("ps3stor",), timeout=60
+    )
+    assert probe.pci_state_known is True
+    assert probe.pci_ids == ("1000:10e2:1000:4010", "1ff2:30a2")
+
+
+def test_probe_empty_pci_inventory_is_not_known() -> None:
+    responses = _rhel_responses()
+    responses[commands.PCI_INVENTORY] = (0, "")
+    probe = probe_host(
+        _FakeExecutor(responses), host_id="srv-001", modules=("ps3stor",), timeout=60
+    )
+    assert probe.pci_state_known is False
+    assert probe.pci_ids == ()

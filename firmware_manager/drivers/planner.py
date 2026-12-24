@@ -1,7 +1,7 @@
 """主机级驱动任务规划（纯函数：探针 + 仓库 → 每条 (主机 × 驱动) 的动作/阻断码）。
 
-**判定顺序即契约**（改顺序 = 改语义）：探针失败 → OS 无包 → 包格式不符 → 启动盘未知 →
-卡下系统 → 已达标 → 未安装 / 可升级 → 降级阻断。逐条理由：
+**判定顺序即契约**（改顺序 = 改语义）：探针失败 → OS 无包 → 卡状态未知 / 卡不在位 →
+包格式不符 → 启动盘未知 → 卡下系统 → 已达标 → 未安装 / 可升级 → 降级阻断。逐条理由：
 
 * ``SYSTEM_ON_CARD`` 排在版本判定之前：OS 装在受管卡下的盘上时，装驱动等于动
   启动链，哪怕"只是同版本重装"也不做（用户口径：卡下系统直接阻断）；
@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from ..versioning import version_compare
-from .models import DRIVER_CODE_LABELS, DriverCode
+from .models import DRIVER_CODE_LABELS, DriverCode, DriverManifest
+from .pci import pci_matches
 from .probe import HostProbe
 from .repository import DriverRepository
 
@@ -98,6 +99,40 @@ def _skip(
     )
 
 
+def _card_block(
+    probe: HostProbe,
+    manifest: DriverManifest,
+    *,
+    host_id: str,
+    vendor_key: str,
+    module: str,
+    os_key: str,
+) -> DriverPlanEntry | None:
+    """产品卡是否在位。清单没声明 ``pci_ids`` = 不限卡（旧清单行为不变）。"""
+    if not manifest.pci_ids:
+        return None
+    if not probe.pci_state_known:
+        return _skip(
+            host_id,
+            vendor_key,
+            module,
+            DriverCode.CARD_STATE_UNKNOWN,
+            "读不到目标机 PCI 设备表（/sys/bus/pci/devices），无法确认产品卡是否在位",
+            os_key=os_key,
+        )
+    if not pci_matches(manifest.pci_ids, probe.pci_ids):
+        return _skip(
+            host_id,
+            vendor_key,
+            module,
+            DriverCode.CARD_NOT_PRESENT,
+            f"该主机上没有 {vendor_key}/{manifest.module} 支持的卡"
+            f"（声明 PCI：{', '.join(manifest.pci_ids)}）",
+            os_key=os_key,
+        )
+    return None
+
+
 def plan_entry(
     probe: HostProbe | None,
     *,
@@ -152,6 +187,12 @@ def plan_entry(
 
     manifest = candidate.manifest
     installed = probe.version_of(manifest.module)
+
+    card_blocked = _card_block(
+        probe, manifest, host_id=host_id, vendor_key=vendor_key, module=module_key, os_key=os_key
+    )
+    if card_blocked is not None:
+        return card_blocked
 
     if manifest.package.format != probe.pkg_manager:
         return _skip(
