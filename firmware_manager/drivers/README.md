@@ -259,6 +259,15 @@ fwmanager driver upload \
   `INSTALLED` 且 `reboot_required=False`（说明写「已重启并生效（运行版本 X）」）；
   模块未加载或运行版本不符 → `VERIFY_VERSION_MISMATCH`；重启下发失败/未离线/未回环 →
   `REBOOT_TIMEOUT`（保留 `installed_version` 便于对账）。重启日志单独落 `<host_id>__reboot.log`。
+  勾了 `--reboot` / 「安装后重启主机」但本机**一条都没装成**（全失败 / 全跳过）时不重启，
+  并在 `<host_id>__reboot.log` 写「已勾选「安装后重启」，但本机没有安装成功的驱动（…），未执行重启」，
+  任务汇总带同一句 —— 避免现场勾了开关既没重启也没解释，像开关没生效。
+- **进度观察点 `on_progress`**（`executor.py::_emit_progress`；CLI 不传则无副作用）：
+  每条 `{host_id, vendor, module, stage, state, percent, message}`；过程态 `RUNNING` 依次为
+  连接 SSH 10 → 上传驱动包 30 → 安装（包管理器）55 → 校验模块版本 80
+  →（勾了重启）重启主机 90 → 重启后复验运行版本 95；结束时给**每个**条目补一条终态 100：
+  `DONE`（INSTALLED）/ `FAILED` / `SKIPPED`（UP_TO_DATE、装前阻断）。
+  观察点是旁路：回调抛异常一律吞掉，不影响安装结果。GUI「驱动」页签的**进度看板**就是它的消费者。
 - 版本校验失败的说明会带上安装输出的最后一行（例如厂商 rpm 脚本自述「the rpm can only install in
   the kernel 5.14.0-522.el9.x86_64」）——包与主机内核 ABI 不符时 rpm 可能仍返回 rc=0，
   该提示直接暴露根因；这类不符重启解决不了，要换与主机内核匹配的包。

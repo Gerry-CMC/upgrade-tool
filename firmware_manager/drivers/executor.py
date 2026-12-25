@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import contextlib
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from ..config import Settings
 from ..constants import ErrorCode
@@ -46,6 +46,77 @@ RESULT_INSTALLED: Final[str] = "INSTALLED"
 RESULT_UP_TO_DATE: Final[str] = "UP_TO_DATE"
 RESULT_SKIPPED: Final[str] = "SKIPPED"
 RESULT_FAILED: Final[str] = "FAILED"
+
+#: 「进度看板」状态码（GUI 按它译成中文/着色；与 ``RESULT_*`` 分开，过程态没有 RESULT）。
+PROGRESS_RUNNING: Final[str] = "RUNNING"
+PROGRESS_DONE: Final[str] = "DONE"
+PROGRESS_FAILED: Final[str] = "FAILED"
+PROGRESS_SKIPPED: Final[str] = "SKIPPED"
+
+#: 进度观察点：``on_progress({host_id, vendor, module, stage, state, percent, message})``。
+#: 由 GUI 的 ``DriverWorker`` 传进来转发成 Qt 信号（CLI 不传 = 什么都没有，行为不变）。
+ProgressCallback = Callable[[dict[str, Any]], None]
+
+
+def _progress_state(result: str) -> str:
+    """终态结果 ``RESULT_*`` → 看板状态码。"""
+    if result == RESULT_INSTALLED:
+        return PROGRESS_DONE
+    if result == RESULT_FAILED:
+        return PROGRESS_FAILED
+    return PROGRESS_SKIPPED
+
+
+def _emit_progress(
+    on_progress: ProgressCallback | None,
+    *,
+    host_id: str,
+    vendor: str,
+    module: str,
+    stage: str,
+    percent: int,
+    state: str = PROGRESS_RUNNING,
+    message: str = "",
+) -> None:
+    """发一条进度事件；观察点抛异常一律吞掉（进度看坏掉不能让安装失败）。"""
+    if on_progress is None:
+        return
+    try:
+        on_progress(
+            {
+                "host_id": host_id,
+                "vendor": vendor,
+                "module": module,
+                "stage": stage,
+                "state": state,
+                "percent": max(0, min(100, int(percent))),
+                "message": message,
+            }
+        )
+    except Exception:  # noqa: BLE001 - 观察点是旁路，绝不反向影响安装
+        return
+
+
+def _emit_for_tasks(
+    on_progress: ProgressCallback | None,
+    tasks: Sequence[DriverTaskResult],
+    *,
+    stage: str,
+    percent: int,
+    only_installed: bool = True,
+) -> None:
+    """给一批任务统一推进度（仅对已装成功的任务，或全部）。"""
+    for task in tasks:
+        if only_installed and task.result != RESULT_INSTALLED:
+            continue
+        _emit_progress(
+            on_progress,
+            host_id=task.host_id,
+            vendor=task.vendor,
+            module=task.module,
+            stage=stage,
+            percent=percent,
+        )
 
 #: 判定"权限问题"的输出特征（``sudo -n`` 缺 NOPASSWD 时退出的原文）。
 #: 目标机是中文 locale 时 sudo 打的是全角冒号（``sudo：需要密码``），
@@ -169,14 +240,27 @@ def _install_one(
     layout: Layout,
     job_id: str,
     journal: _Journal,
+    on_progress: ProgressCallback | None = None,
 ) -> DriverTaskResult:
     """单台主机的安装流程（不抛异常：所有失败都转成 ``DriverTaskResult``）。"""
     if host is None:
         return _fail(entry, DriverCode.HOST_UNREACHABLE, f"主机清单里没有 {entry.host_id}")
 
+    def _stage(stage: str, percent: int, message: str = "") -> None:
+        _emit_progress(
+            on_progress,
+            host_id=entry.host_id,
+            vendor=entry.vendor,
+            module=entry.module,
+            stage=stage,
+            percent=percent,
+            message=message,
+        )
+
     ssh = SSHManager(host, settings)
     try:
         journal.line("连接", f"SSH 连接 {host.address}:{host.port}")
+        _stage("连接 SSH", 10)
         connected = ssh.connect()
         if not connected.is_success:
             code = (
@@ -204,6 +288,7 @@ def _install_one(
         sftp.set_whitelist_root(remote_dir)
 
         journal.line("上传", f"{package.name} → {remote_pkg}")
+        _stage("上传驱动包", 30, package.name)
         uploaded = sftp.upload(
             package, remote_pkg, expected_sha256=entry.package_sha256 or ""
         )
@@ -221,6 +306,7 @@ def _install_one(
             entry.package_format, privilege=ssh.privilege_prefix(), package=remote_pkg
         )
         journal.line("安装", install_cmd)
+        _stage("安装（包管理器）", 55)
         installed = executor.run(install_cmd, timeout=settings.timeout.command_timeout)
         combined = f"{installed.stdout}\n{installed.stderr}"
         journal.line("安装", f"rc={installed.return_code}\n{_tail(combined)}")
@@ -233,6 +319,7 @@ def _install_one(
             return _fail(entry, code, f"安装命令失败（rc={installed.return_code}）：{_tail(combined, lines=5)}")
 
         journal.line("校验", f"读取模块 {entry.module} 版本")
+        _stage("校验模块版本", 80)
         version_result = executor.run(commands.render_module_version(entry.module))
         actual = ""
         for row in (version_result.stdout or "").splitlines():
@@ -361,6 +448,7 @@ def _reboot_and_reverify(
     *,
     settings: Settings,
     journal: _Journal,
+    on_progress: ProgressCallback | None = None,
 ) -> tuple[DriverTaskResult, ...]:
     """「安装后重启」：同一主机只重启一次；回环后重连并逐条复验运行版本。
 
@@ -368,6 +456,7 @@ def _reboot_and_reverify(
     （不是安装失败：包已经装上了，只是没加载生效）。
     """
     journal.line("重启", f"已开启「安装后重启」：重启 {host.address} 让新驱动加载生效")
+    _emit_for_tasks(on_progress, tasks, stage="重启主机", percent=90)
     ok, note = reboot_host(host, settings)
     journal.line("重启", note)
     if not ok:
@@ -391,6 +480,7 @@ def _reboot_and_reverify(
                 for t in tasks
             )
         executor = RemoteExecutor(ssh, settings)
+        _emit_for_tasks(on_progress, tasks, stage="重启后复验运行版本", percent=95)
         updated: list[DriverTaskResult] = []
         for task in tasks:
             if task.result != RESULT_INSTALLED:
@@ -422,11 +512,14 @@ def _install_host(
     layout: Layout,
     job_id: str,
     reboot: bool = False,
+    on_progress: ProgressCallback | None = None,
 ) -> tuple[DriverTaskResult, ...]:
     """一台主机上的多个驱动任务**串行**（同机并发跑两个 rpm/dpkg 会抢包管理器锁）。
 
     ``reboot=True``（用户显式开启「安装后重启」）时，本机全部驱动装完后只重启一次，
     回环后复验运行版本 —— 避免「包已装、内核里跑的还是旧模块」看起来与目标版本不符。
+    没有一条装成（全失败/全跳过）时**不重启**，但在 ``<主机>__reboot.log`` 里写明「未执行重启」
+    —— 否则现场勾了开关却看不到重启也没解释，会像开关没生效。
     """
     job_dir = layout.job_dir(job_id)
     tasks: list[DriverTaskResult] = []
@@ -434,17 +527,32 @@ def _install_host(
         log_name = f"{assert_path_safe(host_id, 'host_id')}__{entry.vendor}_{entry.module}.log"
         journal = _Journal(job_dir / log_name, host_id)
         tasks.append(
-            _install_one(entry, host, settings=settings, layout=layout, job_id=job_id, journal=journal)
+            _install_one(
+                entry,
+                host,
+                settings=settings,
+                layout=layout,
+                job_id=job_id,
+                journal=journal,
+                on_progress=on_progress,
+            )
         )
+    reboot_log = f"{assert_path_safe(host_id, 'host_id')}__reboot.log"
     if reboot and host is not None and any(t.result == RESULT_INSTALLED for t in tasks):
-        reboot_log = f"{assert_path_safe(host_id, 'host_id')}__reboot.log"
         tasks = list(
             _reboot_and_reverify(
                 host,
                 tasks,
                 settings=settings,
                 journal=_Journal(job_dir / reboot_log, host_id),
+                on_progress=on_progress,
             )
+        )
+    elif reboot and host is not None:
+        summary = "、".join(f"{t.module}={t.result}" for t in tasks) or "无任务"
+        _Journal(job_dir / reboot_log, host_id).line(
+            "重启",
+            f"已勾选「安装后重启」，但本机没有安装成功的驱动（{summary}），未执行重启",
         )
     return tuple(tasks)
 
@@ -457,11 +565,14 @@ def run_driver_job(
     settings: Settings,
     layout: Layout,
     reboot: bool = False,
+    on_progress: ProgressCallback | None = None,
 ) -> DriverJobResult:
     """按计划条目执行：跨主机并发（``max_hosts``）、同主机多驱动串行；结果按 ``task_key`` 落盘。
 
     ``reboot``（默认 ``False``）：用户显式开启「安装后重启」时为 ``True`` —— 主机有驱动装成
     则重启一次并复验运行版本（见 :func:`_reboot_and_reverify`）。
+    ``on_progress``（默认 ``None``）：进度看板观察点，过程态见 :func:`_emit_progress`；
+    执行完还给每个条目补一条终态（``state`` = DONE / FAILED / SKIPPED，``percent`` = 100）。
     """
     job_dir = layout.job_dir(job_id)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -487,6 +598,7 @@ def run_driver_job(
                     layout=layout,
                     job_id=job_id,
                     reboot=reboot,
+                    on_progress=on_progress,
                 ): host_entries
                 for host_id, host_entries in by_host.items()
             }
@@ -504,6 +616,18 @@ def run_driver_job(
                         )
 
     ordered = tuple(results[entry.task_key] for entry in entries)
+    # 终态进度：每个条目都发一条（含 SKIPPED / UP_TO_DATE —— 看板据此把整屏收口成 100%）。
+    for task in ordered:
+        _emit_progress(
+            on_progress,
+            host_id=task.host_id,
+            vendor=task.vendor,
+            module=task.module,
+            stage="完成" if task.result != RESULT_FAILED else "失败",
+            percent=100,
+            state=_progress_state(task.result),
+            message=task.message,
+        )
     vendors = tuple(sorted({entry.vendor for entry in entries}))
     job_result = DriverJobResult(job_id=job_id, vendors=vendors, tasks=ordered)
     write_summary(job_result, layout)

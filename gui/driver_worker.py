@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 
 from gui.workers import _BaseWorker
 
@@ -27,6 +27,12 @@ class DriverWorker(_BaseWorker):
     决策全部走 :func:`firmware_manager.drivers.planner.plan_entry`（与 CLI 同一张表）；
     本 Worker 只做参数透传与把结果整理成界面行。
     """
+
+    #: 进度看板初始点名：每 ``(主机, 厂商, 模块)`` 一行，安装前先铺出「等待中」。
+    driver_roster = Signal(list)
+    #: 进度看板阶段推进：``{"host_id","vendor","module","stage","state","percent","message"}``
+    #: （来自由 ``run_driver_job(on_progress=...)`` 逐段回调）。
+    driver_stage = Signal(dict)
 
     def __init__(
         self,
@@ -159,6 +165,19 @@ class DriverWorker(_BaseWorker):
             self.progress.emit(
                 f"开始安装/升级：{self._vendor or '矩阵范围'}{reboot_note}（任务 {job_id}）"
             )
+            self.driver_roster.emit(
+                [
+                    {
+                        "host_id": e.host_id,
+                        "vendor": e.vendor,
+                        "module": e.module,
+                        "action": e.action,
+                        "os_key": e.os_key or "",
+                        "target_version": e.target_version or "",
+                    }
+                    for e in entries
+                ]
+            )
             return run_driver_job(
                 job_id=job_id,
                 entries=entries,
@@ -166,6 +185,7 @@ class DriverWorker(_BaseWorker):
                 settings=self._ctx.settings,
                 layout=self._ctx.layout,
                 reboot=self._reboot,
+                on_progress=self.driver_stage.emit,
             )
 
         job = self._guard("驱动安装", _install)
@@ -175,15 +195,20 @@ class DriverWorker(_BaseWorker):
         by_key = {(task.host_id, task.vendor, task.module): task for task in job.tasks}
         rows = [_driver_result_row(entry, by_key.get(entry.task_key)) for entry in entries]
         self.progress.emit(f"完成：安装 {job.installed}，失败 {job.failed}，跳过 {job.skipped}")
+        reboot_note = ""
+        if self._reboot and job.installed == 0:
+            # 勾了「安装后重启」但一条都没装成 → 不会重启。必须说出来，否则像开关没生效。
+            reboot_note = "；已勾选「安装后重启」，但没有安装成功的驱动，未执行重启"
         self._send_terminal(
             {
                 "ok": True,
                 "rows": rows,
                 "vendors": vendors,
                 "job_id": job_id,
+                "reboot_requested": bool(self._reboot),
                 "summary": (
                     f"驱动任务 {job_id}：安装 {job.installed}，失败 {job.failed}，"
-                    f"跳过 {job.skipped}（产物见 logs/{job_id}/）"
+                    f"跳过 {job.skipped}（产物见 logs/{job_id}/）{reboot_note}"
                 ),
             }
         )

@@ -59,6 +59,36 @@ if page is not None:
     box = getattr(page, "driver_reboot_checkbox", None)
     if box is not None:
         reboot_checkbox = {{"text": box.text(), "checked": box.isChecked()}}
+progress = {{}}
+if page is not None:
+    ptbl = page.driver_progress_table
+    pheaders = [ptbl.horizontalHeaderItem(c).text() for c in range(ptbl.columnCount())]
+    page._reset_progress_board("尚未执行")
+    page._on_roster([
+        {{"host_id": "srv-001", "vendor": "linkdata", "module": "ps3stor"}},
+        {{"host_id": "srv-001", "vendor": "broadcom", "module": "mpt3sas"}},
+    ])
+    roster_rows = [ptbl.item(0, c).text() for c in range(ptbl.columnCount())]
+    roster_label = page.driver_progress_label.text()
+    page._on_stage({{"host_id": "srv-001", "vendor": "linkdata", "module": "ps3stor",
+                     "stage": "校验模块版本", "state": "RUNNING", "percent": 80, "message": ""}})
+    mid_row = [ptbl.item(0, c).text() for c in range(ptbl.columnCount())]
+    mid_label = page.driver_progress_label.text()
+    page._on_stage({{"host_id": "srv-001", "vendor": "linkdata", "module": "ps3stor",
+                     "stage": "完成", "state": "DONE", "percent": 100, "message": ""}})
+    page._on_stage({{"host_id": "srv-001", "vendor": "broadcom", "module": "mpt3sas",
+                     "stage": "失败", "state": "FAILED", "percent": 100, "message": "boom"}})
+    progress = {{
+        "headers": pheaders,
+        "roster_rows": roster_rows,
+        "roster_label": roster_label,
+        "mid_row": mid_row,
+        "mid_label": mid_label,
+        "row0": [ptbl.item(0, c).text() for c in range(ptbl.columnCount())],
+        "row1": [ptbl.item(1, c).text() for c in range(ptbl.columnCount())],
+        "bar": page.driver_progress_bar.value(),
+        "label": page.driver_progress_label.text(),
+    }}
 matrix_options = []
 if page is not None:
     matrix_options = [
@@ -100,6 +130,7 @@ print({_MARK!r} + json.dumps({{
     "matrix_options": matrix_options,
     "upload": upload,
     "reboot_checkbox": reboot_checkbox,
+    "progress": progress,
 }}, ensure_ascii=False))
 """
     proc = subprocess.run(
@@ -332,3 +363,32 @@ print({_MARK!r} + json.dumps({{
     assert kylin[2] == "kylinv10-x86_64"
     assert payload["ok_enabled"] is True
     assert "已跳过 1 个包" in payload["preview"]
+
+
+def test_driver_progress_board_exists_with_expected_headers(driver_ui: dict) -> None:
+    """进度看板（仿「任务执行」页）：6 列 —— 主机/厂商/模块/阶段/状态/进度。"""
+    assert driver_ui["progress"]["headers"] == ["主机", "厂商", "模块", "阶段", "状态", "进度"]
+
+
+def test_driver_progress_board_roster_lays_out_waiting_rows(driver_ui: dict) -> None:
+    prog = driver_ui["progress"]
+    assert prog["roster_rows"] == ["srv-001", "linkdata", "ps3stor", "等待中", "等待", "0%"]
+    assert prog["roster_label"] == "排队中：共 2 条任务"
+
+
+def test_driver_progress_board_updates_stage_then_summarises(driver_ui: dict) -> None:
+    prog = driver_ui["progress"]
+    assert prog["mid_row"] == ["srv-001", "linkdata", "ps3stor", "校验模块版本", "进行中", "80%"]
+    assert prog["mid_label"] == "完成 0 · 失败 0 · 跳过 0 · 进行中 1 · 等待 1（共 2）"
+    assert prog["row0"][3:] == ["完成", "完成", "100%"]
+    assert prog["row1"][3:] == ["失败", "失败", "100%"]
+    assert prog["bar"] == 100
+    assert prog["label"] == "完成 1 · 失败 1 · 跳过 0 · 进行中 0 · 等待 0（共 2）"
+
+
+def test_driver_worker_exposes_progress_signals() -> None:
+    """看板两条 Qt 信号：driver_roster（点名）+ driver_stage（逐段回调）。"""
+    from gui.driver_worker import DriverWorker
+
+    assert hasattr(DriverWorker, "driver_roster")
+    assert hasattr(DriverWorker, "driver_stage")

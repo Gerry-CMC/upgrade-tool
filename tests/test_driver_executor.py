@@ -518,3 +518,68 @@ def test_verify_mismatch_message_carries_install_output_last_line(wired) -> None
     task = job.tasks[0]
     assert task.code is DriverCode.VERIFY_VERSION_MISMATCH
     assert "5.14.0-522.el9.x86_64" in task.message
+
+
+def test_progress_events_cover_stages_and_finish_done(wired, monkeypatch) -> None:
+    """进度观察点：过程态（10/30/55/80/90/95）+ 终态 100 DONE，按主机×驱动成对。"""
+    settings, layout = wired
+    _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {
+        "modinfo": (0, "2.0.0.105\n"),
+        "cat /sys/module/": (0, "2.0.0.105\n"),
+        "lsmod": (0, "ps3stor 16384 0\n"),
+    }
+    events: list[dict] = []
+    _run([_entry()], {"srv-001": _host()}, settings, layout, reboot=True, on_progress=events.append)
+    steps = [(e["stage"], e["percent"], e["state"]) for e in events]
+    assert steps == [
+        ("连接 SSH", 10, "RUNNING"),
+        ("上传驱动包", 30, "RUNNING"),
+        ("安装（包管理器）", 55, "RUNNING"),
+        ("校验模块版本", 80, "RUNNING"),
+        ("重启主机", 90, "RUNNING"),
+        ("重启后复验运行版本", 95, "RUNNING"),
+        ("完成", 100, "DONE"),
+    ]
+    assert all(e["host_id"] == "srv-001" and e["vendor"] == "linkdata" for e in events)
+    assert all(e["module"] == "ps3stor" for e in events)
+    assert events[1]["message"] == "test_driver_executor.py"  # 上传阶段带包名
+
+
+def test_progress_observer_exception_does_not_break_install(wired) -> None:
+    """观察点（GUI 回调）抛异常只能吞掉 —— 安装该成功还得成功。"""
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+
+    def boom(payload: dict) -> None:
+        raise RuntimeError("看板炸了")
+
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, on_progress=boom)
+    assert job.tasks[0].result == RESULT_INSTALLED
+
+
+def test_progress_terminal_event_is_skipped_for_up_to_date(wired) -> None:
+    settings, layout = wired
+    events: list[dict] = []
+    _run(
+        [_entry(action=ACTION_UP_TO_DATE)],
+        {"srv-001": _host()},
+        settings,
+        layout,
+        on_progress=events.append,
+    )
+    assert [(e["stage"], e["percent"], e["state"]) for e in events] == [
+        ("完成", 100, "SKIPPED")
+    ]
+
+
+def test_reboot_skipped_is_explained_in_reboot_journal(wired, monkeypatch) -> None:
+    """勾了「安装后重启」但一条都没装成：不重启，但日志必须写明为什么没重启。"""
+    settings, layout = wired
+    spy = _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {"rpm -Uvh": (1, "error: boom")}
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, reboot=True)
+    assert spy.hosts == []
+    journal = (layout.job_dir(job.job_id) / "srv-001__reboot.log").read_text(encoding="utf-8")
+    assert "未执行重启" in journal
+    assert "ps3stor=FAILED" in journal

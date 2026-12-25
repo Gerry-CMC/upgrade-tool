@@ -27,6 +27,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +44,17 @@ _DRIVER_COLUMNS: tuple[str, ...] = (
     "结果",
     "说明",
 )
+
+#: 「进度看板」的列（仿『任务执行』页的每行状态 + 百分比，按 主机 × 驱动 一行）。
+_PROGRESS_COLUMNS: tuple[str, ...] = ("主机", "厂商", "模块", "阶段", "状态", "进度")
+
+#: 进度状态码（``executor.PROGRESS_*``）→ 看板中文状态。
+_PROGRESS_STATE_LABELS: dict[str, str] = {
+    "RUNNING": "进行中",
+    "DONE": "完成",
+    "FAILED": "失败",
+    "SKIPPED": "跳过",
+}
 
 
 def _row_problem_line(row: Any) -> str | None:
@@ -147,6 +160,25 @@ class DriverTab(QWidget):
         self.driver_table = window._new_table(_DRIVER_COLUMNS)
         layout.addWidget(self.driver_table, 1)
 
+        # 进度看板（主机 × 驱动一行）：安装/重启期间实时刷新「阶段 / 状态 / 进度」，
+        # 数据来自 Worker 的 driver_roster（点名）+ driver_stage（逐段回调）。
+        self._progress_rows: dict[tuple[str, str, str], int] = {}
+        progress_title = QLabel("进度看板（每主机 × 每驱动一行，安装/重启期间实时刷新）")
+        layout.addWidget(progress_title)
+        self.driver_progress_table = window._new_table(_PROGRESS_COLUMNS)
+        # 排序必须关掉：行号 → (主机,厂商,模块) 的映射由 _progress_rows 记住，表一排序就错位。
+        self.driver_progress_table.setSortingEnabled(False)
+        self.driver_progress_table.setMaximumHeight(150)
+        layout.addWidget(self.driver_progress_table)
+        progress_row = QHBoxLayout()
+        self.driver_progress_bar = QProgressBar()
+        self.driver_progress_bar.setRange(0, 100)
+        self.driver_progress_bar.setValue(0)
+        progress_row.addWidget(self.driver_progress_bar, 1)
+        self.driver_progress_label = QLabel("尚未执行")
+        progress_row.addWidget(self.driver_progress_label)
+        layout.addLayout(progress_row)
+
         self.driver_log = QPlainTextEdit()
         self.driver_log.setReadOnly(True)
         self.driver_log.setMaximumHeight(140)
@@ -213,6 +245,12 @@ class DriverTab(QWidget):
         )
 
         worker.progress.connect(self._log_line)
+        roster = getattr(worker, "driver_roster", None)
+        if roster is not None:
+            roster.connect(self._on_roster)
+        stage = getattr(worker, "driver_stage", None)
+        if stage is not None:
+            stage.connect(self._on_stage)
         worker.failed.connect(self._window._on_failed)
         worker.finished_ok.connect(self._on_done)
         self._window._run_worker(worker)
@@ -227,6 +265,7 @@ class DriverTab(QWidget):
         if common is None:
             return
         ctx, hosts, drivers_root, vendor, matrix_ref = common
+        self._reset_progress_board("扫描为只读操作，不产生安装进度")
         self._start(
             DriverWorker(
                 ctx=ctx,
@@ -261,6 +300,7 @@ class DriverTab(QWidget):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        self._reset_progress_board("已提交，等待点名…")
         self._start(
             DriverWorker(
                 ctx=ctx,
@@ -342,6 +382,87 @@ class DriverTab(QWidget):
         )
         return tuple(dict.fromkeys(name for name in names if name))
 
+    # ------------------------------------------------------------------ #
+    # 进度看板
+    # ------------------------------------------------------------------ #
+    def _reset_progress_board(self, note: str = "尚未执行") -> None:
+        """清空进度看板（新一次安装/扫描开始前调用）。"""
+        self._progress_rows = {}
+        self.driver_progress_table.setRowCount(0)
+        self.driver_progress_bar.setValue(0)
+        self.driver_progress_label.setText(note)
+
+    def _on_roster(self, rows: list) -> None:
+        """安装点名：把每个 (主机, 厂商, 模块) 铺成「等待中 / 0%」一行。"""
+        self._progress_rows = {}
+        self.driver_progress_table.setSortingEnabled(False)
+        self.driver_progress_table.setRowCount(0)
+        self.driver_progress_bar.setValue(0)
+        for item in rows or []:
+            if not isinstance(item, dict):
+                continue
+            key = (
+                str(item.get("host_id") or ""),
+                str(item.get("vendor") or ""),
+                str(item.get("module") or ""),
+            )
+            index = self.driver_progress_table.rowCount()
+            self.driver_progress_table.insertRow(index)
+            cells = (key[0], key[1], key[2], "等待中", "等待", "0%")
+            for column, value in enumerate(cells):
+                self.driver_progress_table.setItem(index, column, QTableWidgetItem(value))
+            self._progress_rows[key] = index
+        total = len(self._progress_rows)
+        self.driver_progress_label.setText(f"排队中：共 {total} 条任务" if total else "尚未执行")
+
+    def _on_stage(self, payload: dict) -> None:
+        """阶段推进：刷新对应行的 阶段 / 状态 / 进度，并更新总进度条与计数。"""
+        if not isinstance(payload, dict):
+            return
+        key = (
+            str(payload.get("host_id") or ""),
+            str(payload.get("vendor") or ""),
+            str(payload.get("module") or ""),
+        )
+        index = self._progress_rows.get(key)
+        if index is None:
+            return
+        state = str(payload.get("state") or "RUNNING")
+        try:
+            percent = max(0, min(100, int(payload.get("percent") or 0)))
+        except (TypeError, ValueError):
+            percent = 0
+        self.driver_progress_table.setItem(
+            index, 3, QTableWidgetItem(str(payload.get("stage") or ""))
+        )
+        self.driver_progress_table.setItem(
+            index, 4, QTableWidgetItem(_PROGRESS_STATE_LABELS.get(state, state))
+        )
+        self.driver_progress_table.setItem(index, 5, QTableWidgetItem(f"{percent}%"))
+        self._refresh_progress_summary()
+
+    def _refresh_progress_summary(self) -> None:
+        """按看板当前各行汇总：进度条 = 各行百分比均值，标签 = 各状态计数。"""
+        rows = self.driver_progress_table.rowCount()
+        if not rows:
+            return
+        counts: dict[str, int] = {"进行中": 0, "完成": 0, "失败": 0, "跳过": 0, "等待": 0}
+        percents: list[int] = []
+        for index in range(rows):
+            status_item = self.driver_progress_table.item(index, 4)
+            status = status_item.text() if status_item is not None else "等待"
+            counts[status] = counts.get(status, 0) + 1
+            pct_item = self.driver_progress_table.item(index, 5)
+            try:
+                percents.append(int((pct_item.text() if pct_item else "0").rstrip("%")))
+            except ValueError:
+                percents.append(0)
+        self.driver_progress_bar.setValue(int(sum(percents) / len(percents)))
+        self.driver_progress_label.setText(
+            f"完成 {counts['完成']} · 失败 {counts['失败']} · 跳过 {counts['跳过']} · "
+            f"进行中 {counts['进行中']} · 等待 {counts['等待']}（共 {rows}）"
+        )
+
     def _remember_vendor(self, vendor_key: str) -> None:
         """入库成功后把厂商放进页签的厂商下拉并选中（下一步就是扫描/安装）。"""
         if not vendor_key:
@@ -357,6 +478,7 @@ class DriverTab(QWidget):
         # 失败路径的 finished_ok 只有 {"ok": False, "error": ...} —— 不能当「完成」写日志
         # （旧实现 payload 里没 summary 就回落成「完成」，失败也会在日志里刷一行「完成」）。
         if payload.get("ok") is False:
+            self.driver_progress_label.setText(f"失败：{payload.get('error') or '驱动任务未完成'}")
             self._broadcast(f"失败：{payload.get('error') or '驱动任务未完成'}")
             return
         rows = payload.get("rows") or []
@@ -389,6 +511,7 @@ class DriverTab(QWidget):
             line = _row_problem_line(row)
             if line:
                 self._broadcast(line)
+        self._refresh_progress_summary()
 
 
 __all__ = ["DriverTab", "_DRIVER_COLUMNS"]
