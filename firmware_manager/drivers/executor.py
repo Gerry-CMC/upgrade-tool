@@ -45,11 +45,18 @@ RESULT_SKIPPED: Final[str] = "SKIPPED"
 RESULT_FAILED: Final[str] = "FAILED"
 
 #: 判定"权限问题"的输出特征（``sudo -n`` 缺 NOPASSWD 时退出的原文）。
+#: 目标机是中文 locale 时 sudo 打的是全角冒号（``sudo：需要密码``），
+#: 只写英文半角 ``sudo:`` 会判不出来 —— 两类都要。
 _PERMISSION_MARKERS: Final[tuple[str, ...]] = (
     "a password is required",
     "Permission denied",
     "must be root",
     "sudo:",
+    "sudo：",
+    "密码",
+    "sudoers",
+    "no tty present",
+    "a terminal is required",
 )
 
 

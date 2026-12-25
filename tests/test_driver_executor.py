@@ -105,7 +105,9 @@ class _FakeSSH:
         return AdapterResult.ok(message="ok")
 
     def privilege_prefix(self) -> str:
-        return "sudo -n "
+        # 与真实 ``SSHManager.privilege_prefix()`` 逐字一致：**不带**尾随空格。
+        # 旧 fake 写的是 ``"sudo -n "``，把「模板与前缀之间缺空格」的真 bug 掩盖了。
+        return "sudo -n"
 
     def close(self) -> None:
         self.closed = True
@@ -226,6 +228,34 @@ def test_permission_problem_maps_to_perm_denied(wired) -> None:
     }
     result = _run([_entry()], {"srv-001": _host()}, settings, layout)
     assert result.tasks[0].code is DriverCode.PERM_DENIED
+
+
+def test_chinese_sudo_failure_maps_to_perm_denied(wired) -> None:
+    """中文 locale 的 sudo 用全角冒号（``sudo：需要密码``）—— 同样要判成权限问题。"""
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {
+        "rpm -Uvh": (1, "sudo：需要密码\n"),
+    }
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    assert result.tasks[0].code is DriverCode.PERM_DENIED
+
+
+def test_install_command_has_space_between_sudo_and_rpm(wired) -> None:
+    """下发命令必须是 ``sudo -n rpm -Uvh …``，绝不能是 ``sudo -nrpm …``。"""
+    settings, layout = wired
+    _FakeRemoteExecutor.calls = []
+    _FakeRemoteExecutor.responses = {}
+    _run([_entry()], {"srv-001": _host()}, settings, layout)
+    install_calls = [c for c in _FakeRemoteExecutor.calls if "-Uvh" in c]
+    assert install_calls, _FakeRemoteExecutor.calls
+    assert install_calls[0].startswith("sudo -n rpm -Uvh ")
+
+
+def test_failed_install_reason_is_kept_verbatim(wired) -> None:
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"rpm -Uvh": (1, "error: 依赖不满足：libfoo.so")}
+    result = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    assert "依赖不满足" in result.tasks[0].message
 
 
 def test_verify_mismatch_fails_the_task(wired) -> None:

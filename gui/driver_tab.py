@@ -43,6 +43,25 @@ _DRIVER_COLUMNS: tuple[str, ...] = (
 )
 
 
+def _row_problem_line(row: Any) -> str | None:
+    """结果/计划表里「用户必须知道原因」的行（失败 / 阻断跳过）→ 一行可读文本；其余 None。
+
+    失败原因在表格「说明」列里会被列宽截断 —— 把它首行抬进日志（本页签 + 主日志页）
+    才看得全。列序与 :data:`_DRIVER_COLUMNS` 一致。
+    """
+    cells = [str(value or "") for value in row]
+    while len(cells) < len(_DRIVER_COLUMNS):
+        cells.append("")
+    host_id, vendor, module, _os_key, _inst, _target, action, result, note = cells[:9]
+    failed = "FAILED" in result or "失败" in result
+    blocked = action.startswith("SKIP")
+    if not (failed or blocked):
+        return None
+    head = f"驱动 {host_id} {vendor}/{module}：{action} → {result}"
+    first_note = next((ln.strip() for ln in note.splitlines() if ln.strip()), "")
+    return f"{head}｜{first_note}" if first_note else head
+
+
 class DriverTab(QWidget):
     """「驱动」页签。``window`` 只用于取配置上下文 / 清单 / 起 Worker 的既有入口。"""
 
@@ -128,6 +147,18 @@ class DriverTab(QWidget):
     def _log_line(self, text: str) -> None:
         self.driver_log.appendPlainText(str(text))
         self._window._set_status(str(text).splitlines()[0] if text else "")
+
+    def _broadcast(self, text: str) -> None:
+        """一行同时写本页签日志框与主窗口「日志」页签（实时日志）。
+
+        驱动任务不写固件 Job（独立 ``DRV-*`` 目录），主「日志」页签原来一条驱动
+        日志都没有 —— 现场反馈「该日志界面没有任何打印输出，不方便用户了解失败
+        原因」。结果、失败原因、完整输出去哪看，都从这里进主日志。
+        """
+        self._log_line(text)
+        log = getattr(self._window, "_log", None)
+        if callable(log):
+            log(text)
 
     def _reload_matrices(self) -> None:
         """刷新「目标矩阵」下拉：``config/driver_targets/*.yaml``（用户自撰配置，不随包交付）。"""
@@ -307,7 +338,7 @@ class DriverTab(QWidget):
         # 失败路径的 finished_ok 只有 {"ok": False, "error": ...} —— 不能当「完成」写日志
         # （旧实现 payload 里没 summary 就回落成「完成」，失败也会在日志里刷一行「完成」）。
         if payload.get("ok") is False:
-            self._log_line(f"失败：{payload.get('error') or '驱动任务未完成'}")
+            self._broadcast(f"失败：{payload.get('error') or '驱动任务未完成'}")
             return
         rows = payload.get("rows") or []
         if rows:
@@ -328,7 +359,17 @@ class DriverTab(QWidget):
                 self.driver_vendor_combo.setCurrentText(current)
             elif self.driver_vendor_combo.count():
                 self.driver_vendor_combo.setCurrentIndex(0)
-        self._log_line(str(payload.get("summary") or "完成"))
+        self._broadcast(str(payload.get("summary") or "完成"))
+        job_id = str(payload.get("job_id") or "")
+        if job_id:
+            self._broadcast(
+                f"完整命令输出：「日志」页 →「查看」下拉选「历史 Job：{job_id}」"
+                f"（产物目录 logs/{job_id}/）"
+            )
+        for row in rows:
+            line = _row_problem_line(row)
+            if line:
+                self._broadcast(line)
 
 
 __all__ = ["DriverTab", "_DRIVER_COLUMNS"]

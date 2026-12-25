@@ -65,12 +65,21 @@ _TEMPLATES: Final[dict[str, str]] = {"rpm": INSTALL_RPM, "deb": INSTALL_DEB}
 
 
 def render_install(fmt: str, *, privilege: str, package: str) -> str:
-    """按包格式拼安装命令；未知格式抛 ``ValueError``（不猜）。"""
+    """按包格式拼安装命令；未知格式抛 ``ValueError``（不猜）。
+
+    ``privilege`` 只来自 ``SSHManager.privilege_prefix()`` —— 它返回 ``sudo -n``，
+    **不带**尾随空格；而模板是 ``{privilege}rpm …``。少了那个分隔空格就拼成
+    ``sudo -nrpm -Uvh …``，sudo 把 ``-nrpm`` 当选项，实机报「未识别的选项 '--force'」
+    + usage，安装必失败。这里统一归一：去首尾空白，非空时保证恰好一个尾随空格。
+    """
     template = _TEMPLATES.get(fmt)
     if template is None:
         msg = f"未知的包格式：{fmt!r}（只支持 rpm / deb）"
         raise ValueError(msg)
-    return template.format(privilege=privilege, package=shlex.quote(package))
+    prefix = privilege.strip()
+    if prefix:
+        prefix = f"{prefix} "
+    return template.format(privilege=prefix, package=shlex.quote(package))
 
 
 def render_module_version(module: str) -> str:

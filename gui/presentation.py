@@ -929,6 +929,10 @@ def _load_history_events(w, job_id: str, hosts: dict[str, str]) -> None:
     """
     if w._ctx is None:
         return
+    # 驱动任务（DRV-*）目录没有 job.log / host.log：扁平 ``*.log`` + result.json 走这里读。
+    from .driver_history import merge_driver_job_logs
+
+    merge_driver_job_logs(w, w._ctx.layout.job_dir(job_id))
     try:
         from firmware_manager.database.orm import TaskEventRow
 
