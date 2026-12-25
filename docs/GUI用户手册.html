@@ -955,14 +955,18 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <strong>一次可以传多个 OS 版本的包</strong>。</p>
 <ol>
 <li>先确认页签顶部的「驱动仓库」指向你要入库的仓库根目录（默认 <code>drivers</code>）。</li>
-<li>点「上传驱动…」：选「厂商」（从已入库厂商和产品配置表里选，也能自己敲）、填「内核模块」名
-   （如 <code>ps3stor</code>，一个批次共用一个模块）。</li>
+<li>点「上传驱动…」：选「厂商」（从已入库厂商和产品配置表里选，也能自己敲）；「内核模块」可留空 ——
+   留空时每个包按自己的包名自动带出模块（<code>sxe2</code> / <code>sxe2rdma</code> / <code>sxe2-ofed</code> 一批也能各算各的），
+   填了就整批先用它（表格里仍可逐行改）。</li>
 <li><strong>支持的产品卡</strong>：勾上这张驱动支持的型号（来自产品配置表；都不勾 = 不限卡，任何主机都算匹配）。
    勾了之后，部署时只在真有这张卡的主机上安装 —— 没这张卡的主机直接跳过，不会白装一遍。
    也可以在最下面的输入框里手填 PCI 身份（逗号分隔，形如 <code>1000:10e2</code> 或 <code>1000:10e2:1000:4010</code>）。</li>
-<li>点「选择驱动包…（可多选）」一次挑几个 <code>.rpm</code> / <code>.deb</code>：表格里每个包一行，「OS 键 / 版本 / 架构 /
-   包名」按文件名自动带出（<strong>表格里可以直接改</strong>；OS 键候选见输入框提示，如 <code>el8-x86_64</code>、
-   <code>ubuntu22.04-x86_64</code>）。</li>
+<li>两种选法任选：点「选择驱动包…（可多选）」一次挑几个 <code>.rpm</code> / <code>.deb</code>；或者点「选择文件夹…」
+   直接指到厂商发布目录（如 <code>…/products/Drivers</code> 或 <code>…/Drivers/X86_64/Linux</code>）——工具会递归找
+   <code>.rpm</code> / <code>.deb</code>，<code>bootable/</code>、<code>disks/</code>、<code>windows/</code> 与 <code>.md5</code>、<code>.iso</code> 不算驱动包，
+   架构不认识的（如 <code>loongarch64</code>）和同 模块+OS 键+版本 撞车的会自动跳过，跳过个数和原因显示在
+   「将入库 N 个包到」下方。表格里每个包一行，「模块 / OS 键 / 版本 / 架构 / 包名」按目录与文件名
+   自动带出（<strong>表格里可以直接改</strong>；OS 键候选见输入框提示，如 <code>el8-x86_64</code>、<code>ubuntu22.04-x86_64</code>）。</li>
 <li>对话框下方的「将入库 N 个包到」一行就是落盘位置；点「入库」后工具自动建目录、拷包、写
    <code>driver.yaml</code>、重建 <code>DRIVERS.sha256</code> 并体检（整批任一包不合法就一个都不写）。</li>
 <li>同一个 厂商 + 模块 + OS 键 + 版本 再传一次等于覆盖（旧包文件会被清掉）。</li>

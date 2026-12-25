@@ -128,6 +128,23 @@ fwmanager driver upload \
 可选 `--drivers <仓库根>`（默认 `drivers`）、`--name <包名>`（缺省按文件名推导）。
 同一个 `vendor + module + os_key + version` 再传一次 = 覆盖；包文件名变了会把旧包文件删掉。
 
+**给一个目录也行**（厂商发布目录，如 `Products/Drivers/` 或 `Drivers/X86_64/Linux/`）：
+
+```bash
+fwmanager driver upload --dir D:/Temp/fw/PS3_V2.10.3_B001/HBA/B001_HbaRelease/products/Drivers \
+  --vendor Linkdata --module ps3stor --pci-id 1000:10e2
+```
+
+- 递归只收 `.rpm` / `.deb`；`bootable/`、`disks/`、`windows/` 目录与 `*.md5`、`*.iso` 不碰
+  （启动盘安装路径不算驱动包）；
+- **模块按每个包的文件名各自推导**（`sxe2` / `sxe2rdma` / `sxe2-ofed`→`sxe2_ofed`），
+  所以 `--module` 可留空；给了 `--module` 则整批统一用它；
+- `os_key` 由目录 + 文件名推出（目录认族、文件名认版本），版本取包版本；
+- 同 `模块 + os_key + 版本` 撞车只留一个：通用包优先，其次数值大的；
+- 架构只认 `x86_64` / `aarch64`（`amd64`/`arm64` 归一），`loongarch64`、`mips64el` 等跳过；
+- 跳过的包会逐行打印在 stderr（带原因），全部跳过时报错；
+- `--dir` 与 `--os-key` / `--version` 互斥（目录里每个包各推各的键）。
+
 ## 5. 驱动目标矩阵（一条命令覆盖多厂商 × 多 OS）
 
 **该装哪个版本**由一份声明式 YAML 说了算：`config/driver_targets/<名>.yaml`
@@ -206,8 +223,9 @@ fwmanager driver upload \
 
 推不出 OS 键或版本时会**报错并点名是哪个包**（不猜）：用 `--os-key` / `--version` 统一指定即可
 （统一指定时整批用同一个值）。整批先全量校验再落盘：任一包不合法 → 一个字节都不写；
-索引只重建一次。界面「上传驱动…」是同一能力的图形入口（选厂商 → 填内核模块 → 勾产品卡 →
-多选包 → 表格里核对 OS 键/版本 → 入库）。
+索引只重建一次。界面「上传驱动…」是同一能力的图形入口（选厂商 → 勾产品卡 →
+「选择驱动包…」多选或「选择文件夹…」指到厂商发布目录 → 表格里核对 模块/OS 键/版本 → 入库；
+表格的「模块」列逐行各填一个，按包名自动带出，留空的内核模块输入框不会强制整批同一个）。
 
 ## 8. 版本选择与安装行为
 

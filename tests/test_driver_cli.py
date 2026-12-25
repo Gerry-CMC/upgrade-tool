@@ -462,3 +462,36 @@ def test_driver_upload_accepts_multiple_packages_with_guessed_os_key(tmp_path: P
     base = root / "linkdata" / "ps3stor"
     assert (base / "el8-x86_64" / "1.2.3" / "driver.yaml").is_file()
     assert (base / "el9-x86_64" / "1.2.3" / "driver.yaml").is_file()
+def test_driver_upload_dir_scans_vendor_release_tree(tmp_path: Path) -> None:
+    """``--dir`` 扫描厂商发布目录：只收 rpm/deb、每包各推模块、跳过项打到 stderr。"""
+    src = tmp_path / "Drivers"
+    (src / "X86_64" / "Linux" / "Kylin").mkdir(parents=True)
+    (src / "X86_64" / "Linux" / "Kylin" / "sxe2-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(b"A")
+    (src / "X86_64" / "Linux" / "Kylin" / "sxe2rdma-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(b"B")
+    (src / "X86_64" / "Linux" / "Kylin" / "sxe2.exe").write_bytes(b"C")
+    (src / "X86_64" / "Linux" / "Kylin" / "notes.md5").write_text("deadbeef")
+    root = tmp_path / "drivers"
+    result = CliRunner().invoke(
+        cli,
+        ["driver", "upload", "--drivers", str(root), "--dir", str(src), "--vendor", "Linkdata"],
+    )
+    assert result.exit_code == 0, result.output
+    assert DriverRepository(root).verify() == ()
+    base = root / "linkdata"
+    for module in ("sxe2", "sxe2rdma"):
+        assert (base / module / "kylinv10-x86_64" / "1.1.3.0" / "driver.yaml").is_file()
+
+
+def test_driver_upload_dir_rejects_fixed_os_key_and_version(tmp_path: Path) -> None:
+    src = tmp_path / "Drivers"
+    src.mkdir()
+    (src / "ps3stor-1.2.3-1.el8.x86_64.rpm").write_bytes(b"A")
+    root = tmp_path / "drivers"
+    for extra_args in (["--os-key", "el8-x86_64"], ["--version", "1.2.3"]):
+        result = CliRunner().invoke(
+            cli,
+            ["driver", "upload", "--drivers", str(root), "--dir", str(src), "--vendor", "Linkdata", *extra_args],
+        )
+        assert result.exit_code != 0
+        assert "--os-key" in result.output or "--version" in result.output
+    assert not list(root.rglob("driver.yaml"))

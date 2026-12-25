@@ -385,13 +385,24 @@ def driver_install(
 @click.option(
     "--package",
     "package_files",
-    required=True,
     multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     help="要入库的 .rpm / .deb（可重复；版本 / OS 键缺省按每个包的文件名推断）",
 )
+@click.option(
+    "--dir",
+    "folder",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="厂商发布目录（递归找 .rpm/.deb，跳过 bootable/ disks/ windows/；模块 / OS 键按每包自动带出）",
+)
 @click.option("--vendor", "vendor", required=True, help="厂商（大小写随便，目录用小写）")
-@click.option("--module", "module", required=True, help="内核模块名（modinfo 查的那个，如 ps3stor）")
+@click.option(
+    "--module",
+    "module",
+    default="",
+    help="内核模块名（modinfo 查的那个，如 ps3stor）；--dir 时留空 = 每包按包名各自推导",
+)
 @click.option("--os-key", "os_key", default="", help="统一指定 OS 键（缺省按每个包文件名推断）")
 @click.option(
     "--version", "driver_version", default="", help="统一指定驱动版本（缺省按每个包文件名推断）"
@@ -406,6 +417,7 @@ def driver_install(
 def driver_upload(
     drivers_root: Path,
     package_files: tuple[Path, ...],
+    folder: Path | None,
     vendor: str,
     module: str,
     os_key: str,
@@ -414,21 +426,52 @@ def driver_upload(
     package_name: str,
 ) -> None:
     """本地包入库（纯文件操作，不需要 inventory / 主机 / SSH）。"""
+    from ..drivers.importer import build_import_rows
     from ..drivers.publish import DriverDraft, guess_driver_fields, guess_os_key, publish_drivers
+
+    if folder is not None and (os_key.strip() or driver_version.strip()):
+        raise click.UsageError("--dir 时 OS 键 / 版本按每个包自动推，不要再给 --os-key / --version")
 
     drafts: list[DriverDraft] = []
     missing: list[str] = []
+    skipped: list[str] = []
+    if folder is not None:
+        for row in build_import_rows(folder, module=module):
+            if not row.keep:
+                skipped.append(f"{row.package_file.name}（{row.note}）")
+                continue
+            drafts.append(
+                DriverDraft(
+                    vendor=vendor,
+                    module=row.module,
+                    version=row.version,
+                    os_key=row.os_key,
+                    package_file=row.package_file,
+                    package_name=row.package_name,
+                    pci_ids=tuple(pci_ids),
+                )
+            )
+        if skipped:
+            click.echo(f"跳过 {len(skipped)} 个包：", err=True)
+            for line in skipped:
+                click.echo(f"  - {line}", err=True)
+        if not drafts:
+            raise click.ClickException(f"目录里没有可入库的驱动包：{folder}")
     for path in package_files:
         _name, guessed_version, arch = guess_driver_fields(path.name)
         key = os_key.strip().lower() or guess_os_key(path.name, arch)
         version = driver_version.strip() or guessed_version
+        guess_module = module.strip()
+        if not guess_module:
+            missing.append(f"{path.name}（缺 --module）")
+            continue
         if not key or not version:
             missing.append(path.name)
             continue
         drafts.append(
             DriverDraft(
                 vendor=vendor,
-                module=module,
+                module=guess_module,
                 version=version,
                 os_key=key,
                 package_file=path,
@@ -436,6 +479,8 @@ def driver_upload(
                 pci_ids=tuple(pci_ids),
             )
         )
+    if not drafts and not package_files and folder is None:
+        raise click.UsageError("至少给一个 --package 或 --dir")
     if missing:
         raise click.ClickException(
             "这些包推不出 OS 键或版本，请用 --os-key / --version 指定或改名：" + ", ".join(missing)

@@ -1,8 +1,9 @@
-"""「上传驱动…」对话框 —— 批量把本地 rpm/deb 入库（只选厂商 + 多选包 + 勾支持的产品卡）。
+"""「上传驱动…」对话框 —— 批量把本地 rpm/deb 入库（多选包 或 选一个厂商发布文件夹）。
 
-对话框只做三件事：选包（可多选）、确认自动带出的字段（表格里可改）、显示「将写入哪」。
+对话框只做三件事：选包/选文件夹（可多选）、确认自动带出的字段（表格里可改）、显示「将写入哪」。
 校验 / 建目录 / 写 driver.yaml / 重建 DRIVERS.sha256 / 体检 全在
-:func:`firmware_manager.drivers.publish.publish_drivers`。
+:func:`firmware_manager.drivers.publish.publish_drivers`；发布目录的解析（模块 / OS 键 /
+去重）在 :mod:`firmware_manager.drivers.importer`。
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from firmware_manager.drivers.importer import ImportRow, build_import_rows, normalize_module
 from firmware_manager.drivers.publish import DriverDraft, guess_driver_fields, guess_os_key
 
 #: 「OS 键」候选提示（只在猜不出时给人看，不是白名单）。与 ``osinfo.os_key`` 产出逐字一致。
@@ -45,14 +47,14 @@ _COMMON_OS_KEYS: tuple[str, ...] = (
     "ubuntu22.04-aarch64",
 )
 
-_TABLE_HEADERS: tuple[str, ...] = ("文件", "OS 键*", "版本*", "架构", "包名")
-_COL_FILE, _COL_OS_KEY, _COL_VERSION, _COL_ARCH, _COL_NAME = 0, 1, 2, 3, 4
+_TABLE_HEADERS: tuple[str, ...] = ("文件", "模块*", "OS 键*", "版本*", "架构", "包名")
+_COL_FILE, _COL_MODULE, _COL_OS_KEY, _COL_VERSION, _COL_ARCH, _COL_NAME = 0, 1, 2, 3, 4, 5
 
 CardsByVendor = Mapping[str, Sequence[tuple[str, tuple[str, ...]]]]
 
 
 class DriverUploadDialog(QDialog):
-    """「上传驱动包」：厂商 + 内核模块 + 支持的产品卡 + 多选包表格 → 一次入库多个 OS 版本。"""
+    """「上传驱动包」：厂商 + 支持的产品卡 + 包表格（模块/OS 键每行各自一个）→ 一次入库多个 OS 版本。"""
 
     def __init__(
         self,
@@ -65,16 +67,20 @@ class DriverUploadDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("上传驱动包")
-        self.resize(920, 580)
+        self.resize(1020, 620)
         self._drivers_root = drivers_root or "drivers"
+        self._skipped: list[ImportRow] = []
         self._cards_by_vendor: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
             key: tuple(value) for key, value in (cards_by_vendor or {}).items()
         }
 
         outer = QVBoxLayout(self)
         hint = QLabel(
-            "选好厂商与内核模块名，一次多选几个 .rpm / .deb —— OS 键 / 版本 / 架构按包文件名自动带出"
-            "（表格里可改）；勾上支持的产品卡，部署时只在真有这张卡的主机上安装。\n"
+            "两种选法：①「选择驱动包…」多选几个 .rpm / .deb；②「选择文件夹…」直接指到厂商发布目录"
+            "（如 Drivers/ 或 Drivers/X86_64/Linux/），递归收 .rpm / .deb，跳过 bootable/ disks/ windows/。\n"
+            "模块 / OS 键 / 版本每行各自一个，按包名与路径自动带出（表格里可改）——"
+            "一个目录里同时有 sxe2 / sxe2rdma / sxe2vf 也能一次入库。"
+            "勾上支持的产品卡，部署时只在真有这张卡的主机上安装。\n"
             "点「入库」会建目录、写 driver.yaml、重建 DRIVERS.sha256；"
             "同一 厂商 + 模块 + OS 键 + 版本 再传一次 = 覆盖。"
         )
@@ -89,8 +95,11 @@ class DriverUploadDialog(QDialog):
 
         self.module_combo = QComboBox()
         self.module_combo.setEditable(True)
-        self.module_combo.setToolTip("内核模块名（modinfo 查的那个），如 ps3stor —— 一个批次共用一个模块")
-        form.addRow("内核模块*：", self.module_combo)
+        self.module_combo.setToolTip(
+            "留空 = 每行按包名自动带出模块名；填了 = 把所有行的模块列刷成它（表格里仍可逐行改）"
+        )
+        self.module_combo.lineEdit().setPlaceholderText("留空 = 按包名自动带出（如 ps3stor / sxe2）")
+        form.addRow("内核模块：", self.module_combo)
         outer.addLayout(form)
 
         outer.addWidget(QLabel("支持的产品卡（可多选；都不勾 = 不限卡）："))
@@ -113,6 +122,15 @@ class DriverUploadDialog(QDialog):
         pick_button = QPushButton("选择驱动包…（可多选）")
         pick_button.clicked.connect(self._pick_files)
         pick_row.addWidget(pick_button)
+        self.pick_folder_button = QPushButton("选择文件夹…")
+        self.pick_folder_button.setToolTip(
+            "厂商发布目录（递归找 .rpm / .deb；bootable/ disks/ windows/ 不算驱动包）"
+        )
+        self.pick_folder_button.clicked.connect(self._pick_folder)
+        pick_row.addWidget(self.pick_folder_button)
+        clear_button = QPushButton("清空表格")
+        clear_button.clicked.connect(self._clear_rows)
+        pick_row.addWidget(clear_button)
         pick_row.addStretch(1)
         outer.addLayout(pick_row)
 
@@ -131,7 +149,7 @@ class DriverUploadDialog(QDialog):
         outer.addLayout(buttons)
 
         self.vendor_combo.currentTextChanged.connect(self._on_vendor_changed)
-        self.module_combo.currentTextChanged.connect(self._sync)
+        self.module_combo.currentTextChanged.connect(self._on_module_changed)
         self.pci_ids_edit.textChanged.connect(self._sync)
         self.packages_table.itemChanged.connect(self._sync)
         self._rebuild_cards()
@@ -156,6 +174,18 @@ class DriverUploadDialog(QDialog):
         self._rebuild_cards()
         self._sync()
 
+    def _on_module_changed(self, text: str) -> None:
+        """批次级模块名非空 → 把每行的模块列统一刷成它（之后仍可逐行改）。"""
+        module = text.strip()
+        if module:
+            for row in range(self.packages_table.rowCount()):
+                item = self.packages_table.item(row, _COL_MODULE)
+                if item is None:
+                    self.packages_table.setItem(row, _COL_MODULE, QTableWidgetItem(module))
+                elif item.text() != module:
+                    item.setText(module)
+        self._sync()
+
     def _on_card_toggled(self, _checked: bool) -> None:
         keys: list[str] = []
         for index in range(self._cards_container.count()):
@@ -174,18 +204,59 @@ class DriverUploadDialog(QDialog):
             return
         for name in chosen:
             self._add_row(Path(name))
-        if not self.module_combo.currentText().strip():
-            name_item = self.packages_table.item(0, _COL_NAME)
-            if name_item is not None and name_item.text().strip():
-                self.module_combo.setCurrentText(name_item.text().strip().replace("-", "_"))
         self._sync()
 
-    def _add_row(self, path: Path) -> None:
-        name, version, arch = guess_driver_fields(path.name)
-        os_key = guess_os_key(path.name, arch)
+    def _pick_folder(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(self, "选择厂商发布目录")
+        if not chosen:
+            return
+        self.load_folder(Path(chosen))
+        self._sync()
+
+    def load_folder(self, folder: Path) -> None:
+        """扫厂商发布目录 → 把可入库的包填进表格（跳过的记在 ``self._skipped`` 里给提示行）。"""
+        rows = build_import_rows(folder, module=self.module_combo.currentText().strip())
+        for row in rows:
+            if row.keep:
+                self._add_row(
+                    row.package_file,
+                    module=row.module,
+                    os_key=row.os_key,
+                    version=row.version,
+                    arch=row.arch,
+                    package_name=row.package_name,
+                )
+        self._skipped = [row for row in rows if not row.keep]
+        self._sync()
+
+    def _clear_rows(self) -> None:
+        self.packages_table.setRowCount(0)
+        self._skipped = []
+        self._sync()
+
+    def _add_row(
+        self,
+        path: Path,
+        *,
+        module: str = "",
+        os_key: str = "",
+        version: str = "",
+        arch: str = "",
+        package_name: str = "",
+    ) -> None:
+        name, guessed_version, guessed_arch = guess_driver_fields(path.name)
+        arch_value = arch or guessed_arch
+        module_value = module or normalize_module(self.module_combo.currentText()) or normalize_module(name)
         row = self.packages_table.rowCount()
         self.packages_table.insertRow(row)
-        cells = (path.name, os_key, version, arch, name)
+        cells = (
+            path.name,
+            module_value,
+            os_key or guess_os_key(path.name, arch_value),
+            version or guessed_version,
+            arch_value,
+            package_name or name,
+        )
         for column, text in enumerate(cells):
             self.packages_table.setItem(row, column, QTableWidgetItem(text))
         file_item = self.packages_table.item(row, _COL_FILE)
@@ -198,36 +269,46 @@ class DriverUploadDialog(QDialog):
 
     def _sync(self, *_args: object) -> None:
         vendor = self.vendor_combo.currentText().strip().lower() or "<厂商>"
-        module = self.module_combo.currentText().strip() or "<模块>"
         rows = self.packages_table.rowCount()
         missing = [
             self._cell(row, _COL_FILE)
             for row in range(rows)
-            if not self._cell(row, _COL_OS_KEY) or not self._cell(row, _COL_VERSION)
+            if not self._cell(row, _COL_MODULE)
+            or not self._cell(row, _COL_OS_KEY)
+            or not self._cell(row, _COL_VERSION)
         ]
-        text = (
-            f"将入库 {rows} 个包到：{self._drivers_root}/{vendor}/{module}/<OS 键>/<版本>/"
+        modules = sorted({self._cell(row, _COL_MODULE) for row in range(rows)} - {""})
+        preview = (
+            f"将入库 {rows} 个包到：{self._drivers_root}/{vendor}/<模块>/<OS 键>/<版本>/"
             f"（driver.yaml + 包文件），并重建 {self._drivers_root}/DRIVERS.sha256"
         )
+        if modules:
+            preview += f"\n模块：{', '.join(modules)}"
+        skipped = self._skipped
+        if skipped:
+            preview += f"\n已跳过 {len(skipped)} 个包：" + "；".join(
+                f"{row.package_file.name}（{row.note}）" for row in skipped[:5]
+            ) + ("…" if len(skipped) > 5 else "")
         if missing:
-            text += f"\n还缺字段（OS 键 / 版本）：{', '.join(missing)}"
-        self.preview.setText(text)
-        self.ok_button.setEnabled(
-            rows > 0 and not missing and bool(self.module_combo.currentText().strip())
-        )
+            preview += f"\n还缺字段（模块 / OS 键 / 版本）：{', '.join(missing[:5])}"
+        self.preview.setText(preview)
+        self.ok_button.setEnabled(rows > 0 and not missing)
 
     def drafts(self) -> tuple[DriverDraft, ...]:
         """把表格搬成 ``DriverDraft`` 列表（值校验留给 Core，界面不重复判一遍）。"""
         vendor = self.vendor_combo.currentText().strip()
-        module = self.module_combo.currentText().strip()
-        if not vendor or not module:
-            msg = "厂商与内核模块名都必须填"
+        if not vendor:
+            msg = "厂商名必须填"
             raise ValueError(msg)
         pci_ids = tuple(part.strip() for part in self.pci_ids_edit.text().split(",") if part.strip())
         result: list[DriverDraft] = []
         for row in range(self.packages_table.rowCount()):
             file_item = self.packages_table.item(row, _COL_FILE)
             source = file_item.data(Qt.ItemDataRole.UserRole) if file_item is not None else ""
+            module = self._cell(row, _COL_MODULE)
+            if not module:
+                msg = "每行的内核模块名都必须填"
+                raise ValueError(msg)
             result.append(
                 DriverDraft(
                     vendor=vendor,

@@ -247,10 +247,65 @@ print({_MARK!r} + json.dumps({{
     payload = json.loads(line[len(_MARK) :])
     assert payload["ok_enabled"] is False
     assert "DRIVERS.sha256" in payload["preview"]
-    assert payload["headers"] == ["文件", "OS 键*", "版本*", "架构", "包名"]
+    assert payload["headers"] == ["文件", "模块*", "OS 键*", "版本*", "架构", "包名"]
     assert "linkdata" in payload["vendors"]
 
 
 def test_driver_tab_has_matrix_selector(driver_ui: dict) -> None:
     options = driver_ui["matrix_options"]
     assert options[0] == "（仓库全量 latest）"
+def test_driver_upload_dialog_loads_vendor_folder() -> None:
+    """「选择文件夹…」把两棵厂商发布树（PS3 rpms/ 与天鹰 X86_64/Linux/）一次读进表格。"""
+    script = f"""
+import json, os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, {str(_ROOT)!r})
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication, QPushButton
+app = QApplication([])
+from gui.main import MainWindow
+from gui.driver_upload import DriverUploadDialog
+
+root = Path(tempfile.mkdtemp(prefix="drv_imp_"))
+(root / "Euler" / "rpms").mkdir(parents=True)
+(root / "Euler" / "rpms" / "ps3stor-2.10.3.1_oe2203sp3-1.x86_64.rpm").write_bytes(b"x")
+(root / "Euler" / "rpms" / "ps3stor-2.10.3.1_oe2203sp3-1.loongarch64.rpm").write_bytes(b"x")
+(root / "X86_64" / "Linux" / "Kylin").mkdir(parents=True)
+(root / "X86_64" / "Linux" / "Kylin" / "sxe2-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(b"x")
+(root / "X86_64" / "Linux" / "Kylin" / "sxe2rdma-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(b"x")
+(root / "X86_64" / "Linux" / "Kylin" / "sxe2.exe").write_bytes(b"x")
+
+w = MainWindow()
+dlg = DriverUploadDialog(w, drivers_root="drivers", vendors=("linkdata",))
+buttons = [b.text() for b in dlg.findChildren(QPushButton)]
+dlg.load_folder(root)
+rows = [
+    [dlg._cell(r, c) for c in range(dlg.packages_table.columnCount())]
+    for r in range(dlg.packages_table.rowCount())
+]
+print({_MARK!r} + json.dumps({{
+    "buttons": buttons,
+    "rows": rows,
+    "ok_enabled": dlg.ok_button.isEnabled(),
+    "preview": dlg.preview.text(),
+}}, ensure_ascii=False))
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=str(_ROOT),
+    )
+    line = next((x for x in proc.stdout.splitlines() if x.startswith(_MARK)), "")
+    assert line, proc.stderr[-800:]
+    payload = json.loads(line[len(_MARK) :])
+    assert any("选择文件夹" in text for text in payload["buttons"])
+    rows = payload["rows"]
+    assert len(rows) == 3
+    modules = sorted(row[1] for row in rows)
+    assert modules == ["ps3stor", "sxe2", "sxe2rdma"]
+    kylin = [row for row in rows if row[1] == "sxe2"][0]
+    assert kylin[2] == "kylinv10-x86_64"
+    assert payload["ok_enabled"] is True
+    assert "已跳过 1 个包" in payload["preview"]
