@@ -63,23 +63,44 @@ INSTALL_DEB: Final[str] = "{privilege}dpkg -i {package}"
 
 _TEMPLATES: Final[dict[str, str]] = {"rpm": INSTALL_RPM, "deb": INSTALL_DEB}
 
+#: 安装后重启（**仅当用户显式开启「安装后重启」时才下发**：CLI ``--reboot`` /
+#: GUI 勾选框）：``nohup`` + 哨兵 ``submitted`` —— ``shutdown`` 在部分发行版上会
+#: 挂着不返回，走 ``run_detached`` 读到哨兵就收手，不让下发动作等到超时
+#: （与固件 runner ``_issue_reboot`` 逐字同口径）。
+REBOOT_SCRIPT: Final[str] = "nohup shutdown -r now >/dev/null 2>&1 & sleep 1; echo submitted"
+REBOOT: Final[str] = "{privilege}bash -c {script}"
+
+
+def _normalize_privilege(privilege: str) -> str:
+    """提权前缀归一：``SSHManager.privilege_prefix()`` 返回 ``sudo -n``（**不带**尾随空格），
+    而模板是 ``{privilege}rpm …`` / ``{privilege}bash …``。
+
+    少那个分隔空格就拼成 ``sudo -nrpm -Uvh …``，sudo 把 ``-nrpm`` 当选项，实机报
+    「未识别的选项 '--force'」+ usage（2026-12-25 现场踩过）。去首尾空白，非空时
+    保证恰好一个尾随空格。
+    """
+    prefix = privilege.strip()
+    return f"{prefix} " if prefix else ""
+
 
 def render_install(fmt: str, *, privilege: str, package: str) -> str:
     """按包格式拼安装命令；未知格式抛 ``ValueError``（不猜）。
 
-    ``privilege`` 只来自 ``SSHManager.privilege_prefix()`` —— 它返回 ``sudo -n``，
-    **不带**尾随空格；而模板是 ``{privilege}rpm …``。少了那个分隔空格就拼成
-    ``sudo -nrpm -Uvh …``，sudo 把 ``-nrpm`` 当选项，实机报「未识别的选项 '--force'」
-    + usage，安装必失败。这里统一归一：去首尾空白，非空时保证恰好一个尾随空格。
+    ``privilege`` 只来自 ``SSHManager.privilege_prefix()``，归一化见
+    :func:`_normalize_privilege`。
     """
     template = _TEMPLATES.get(fmt)
     if template is None:
         msg = f"未知的包格式：{fmt!r}（只支持 rpm / deb）"
         raise ValueError(msg)
-    prefix = privilege.strip()
-    if prefix:
-        prefix = f"{prefix} "
-    return template.format(privilege=prefix, package=shlex.quote(package))
+    return template.format(privilege=_normalize_privilege(privilege), package=shlex.quote(package))
+
+
+def render_reboot(privilege: str) -> str:
+    """拼安装后重启命令：``<privilege>bash -c 'nohup shutdown -r now … & sleep 1; echo submitted'``。"""
+    return REBOOT.format(
+        privilege=_normalize_privilege(privilege), script=shlex.quote(REBOOT_SCRIPT)
+    )
 
 
 def render_module_version(module: str) -> str:

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QHBoxLayout,
@@ -79,12 +80,14 @@ class DriverTab(QWidget):
 
         bar = QHBoxLayout()
         hint = QLabel(
-            "主机级驱动安装/升级（rpm/deb）：每主机每厂商一份；卡下系统直接阻断，不自动重启"
+            "主机级驱动安装/升级（rpm/deb）：每主机每厂商一份；卡下系统直接阻断；"
+            "默认不重启（可勾选「安装后重启主机」）"
         )
         hint.setToolTip(
             "驱动是「每主机每厂商一份」的内核模块包（如 ps3stor）。\n"
             "先点「① 扫描驱动状态」看结论，确认后再点「② 安装/升级驱动」。\n"
-            "操作系统所在盘挂在受管卡下（卡下系统）时会被直接阻断。"
+            "操作系统所在盘挂在受管卡下（卡下系统）时会被直接阻断。\n"
+            "勾选「安装后重启主机」：装成后重启一次，回环后复验运行版本（运行版本=目标版本才算生效）。"
         )
         bar.addWidget(hint)
         bar.addStretch(1)
@@ -115,6 +118,14 @@ class DriverTab(QWidget):
         )
         bar.addWidget(self.driver_matrix_combo)
         self._reload_matrices()
+
+        self.driver_reboot_checkbox = QCheckBox("安装后重启主机")
+        self.driver_reboot_checkbox.setChecked(False)
+        self.driver_reboot_checkbox.setToolTip(
+            "勾选：安装成功后重启主机一次，等回环后复验运行版本（运行版本必须等于目标版本）。\n"
+            "不勾（默认）：只安装、不重启 —— 内核里跑的还是旧模块，再扫描仍显示旧版本。"
+        )
+        bar.addWidget(self.driver_reboot_checkbox)
 
         self.driver_upload_button = window._button(
             "上传驱动…",
@@ -234,12 +245,19 @@ class DriverTab(QWidget):
         if common is None:
             return
         ctx, hosts, drivers_root, vendor, matrix_ref = common
+        reboot = bool(self.driver_reboot_checkbox.isChecked())
+        reboot_note = (
+            "已勾选「安装后重启主机」：有驱动装成的主机会重启一次（约 1~5 分钟），\n"
+            "回环后复验运行版本（运行版本 = 目标版本才算生效）。\n"
+            if reboot
+            else "安装后需要重启主机才能加载新模块（当前未勾选「安装后重启主机」，本工具不会重启）。\n"
+        )
         answer = QMessageBox.question(
             self,
             "安装/升级驱动",
             f"将对 {len(hosts)} 台已启用主机执行安装/升级"
             f"（范围：{matrix_ref or '仓库全量 latest'}{'，厂商 ' + vendor if vendor else ''}）。\n"
-            "安装后需要重启主机才能加载新模块（本工具不会自动重启）。\n\n继续？",
+            f"{reboot_note}\n继续？",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -251,6 +269,7 @@ class DriverTab(QWidget):
                 vendor=vendor or None,
                 mode="install",
                 matrix_ref=matrix_ref,
+                reboot=reboot,
             )
         )
 

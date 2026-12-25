@@ -933,12 +933,16 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <td>把本地 rpm/deb 驱动包入库：自动建目录、写 <code>driver.yaml</code>、重建 <code>DRIVERS.sha256</code></td>
 </tr>
 <tr>
+<td><strong>安装后重启主机</strong></td>
+<td>勾选框，<strong>默认不勾</strong>（默认不自动重启）。勾上：有驱动装成的主机装完后重启一次，等回环再复验运行版本；不勾：只装不重启，下次扫描按运行版本仍显示旧版本</td>
+</tr>
+<tr>
 <td><strong>① 扫描驱动状态</strong></td>
 <td>只读探测（OS 键 / 包管理器 / 已装版本 / 启动盘归属）+ 计划，不装不传</td>
 </tr>
 <tr>
 <td><strong>② 安装/升级驱动</strong></td>
-<td>上传包 → 包管理器安装（rpm -Uvh --force --nodeps / dpkg -i）→ 模块版本校验</td>
+<td>上传包 → 包管理器安装（rpm -Uvh --force --nodeps / dpkg -i）→ 模块版本校验；勾了「安装后重启主机」则装完后重启一次并复验运行版本（CLI 等价选项 <code>driver install --reboot</code>）</td>
 </tr>
 </tbody>
 </table>
@@ -994,7 +998,13 @@ PCIe Switch / IB 卡</strong>固件刷到指定版本，最后给出一份可归
 <ul>
 <li><strong>卡下系统直接阻断</strong>：操作系统所在盘挂在受管卡下（启动盘 BDF ∩ 该厂商卡 PCI 地址）时拒绝安装；</li>
 <li><strong>查不到卡的 PCI 地址就阻断</strong>（<code>BOOT_STATE_UNKNOWN</code>），不允许"查不到卡就当没卡"；</li>
-<li><strong>不自动重启</strong>：装完只回传是否需要重启，重启由现场决定。</li>
+<li><strong>默认不自动重启</strong>：装完只回传是否需要重启；需要重启时勾上「安装后重启主机」再点「② 安装/升级驱动」
+  （CLI 加 <code>--reboot</code>）—— 有驱动装成的主机会在全部驱动装完后重启一次（约 1~5 分钟，会断开该主机全部会话），
+  回环后重连复验：<strong>运行版本 == 目标版本</strong> 才报「已重启并生效」；运行版本不符或模块未加载报失败，
+  重启没等到主机离开/回来报 <code>REBOOT_TIMEOUT</code>（保留已装版本号便于对账）。</li>
+<li><strong>版本不符先看原因</strong>：校验失败的说明会带安装输出的最后一行。若厂商 rpm 自述「the rpm can only install in
+  the kernel &lt;某内核&gt;」而主机内核不是它，说明包与主机内核不匹配（rpm 脚本拒装但仍可能返回 0），
+  这种情况重启也治不了，要换与主机内核匹配的驱动包。</li>
 </ul>
 <h3 id="58_1">5.8 日志</h3>
 <p>顶部：当前 Job ID + <strong>打开 Job 目录 / 打开报告目录 / 产物留存说明 / 导出当前视图 / 清空</strong>（清空只清界面显示）。</p>

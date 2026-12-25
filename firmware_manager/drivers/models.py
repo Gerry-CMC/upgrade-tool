@@ -68,6 +68,8 @@ class DriverCode(StrEnum):
     INSTALL_FAILED = "INSTALL_FAILED"
     VERIFY_VERSION_MISMATCH = "VERIFY_VERSION_MISMATCH"
     PERM_DENIED = "PERM_DENIED"
+    #: 安装成功但「安装后重启」（用户显式开启）未完成：下发失败 / 未观测到离线 / 未回环。
+    REBOOT_TIMEOUT = "REBOOT_TIMEOUT"
 
 
 #: 中文展示名（CLI / GUI / 日志共用一份，别各写各的）。
@@ -88,6 +90,7 @@ DRIVER_CODE_LABELS: Final[dict[DriverCode, str]] = {
     DriverCode.INSTALL_FAILED: "驱动安装命令返回失败",
     DriverCode.VERIFY_VERSION_MISMATCH: "安装后模块版本与目标版本不符",
     DriverCode.PERM_DENIED: "权限不足（sudo -n 不可用）",
+    DriverCode.REBOOT_TIMEOUT: "安装后重启未完成（主机未离线/未回环）",
 }
 
 

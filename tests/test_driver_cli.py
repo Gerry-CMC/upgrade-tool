@@ -424,6 +424,65 @@ def test_scan_vendor_filter_limits_scope(ctx_and_repo: tuple[_FakeCtx, Path]) ->
     assert {row["vendor"] for row in payload} == {"broadcom"}
 
 
+def test_install_reboot_flag_is_passed_to_executor(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``driver install`` 默认 ``reboot=False``；加 ``--reboot`` 才透传 True（默认不自动重启）。"""
+    _, drivers_root = ctx_and_repo
+    from firmware_manager.drivers import executor as executor_module
+    from firmware_manager.drivers.executor import DriverJobResult, DriverTaskResult
+
+    captured: list[dict] = []
+
+    def _fake_run_driver_job(**kwargs: object):
+        captured.append(dict(kwargs))
+        entries = kwargs["entries"]
+        tasks = tuple(
+            DriverTaskResult(
+                host_id=e.host_id,
+                vendor=e.vendor,
+                module=e.module,
+                action=e.action,
+                result="INSTALLED",
+                code=None,
+                installed_version=e.target_version,
+                target_version=e.target_version,
+                loaded=True,
+                reboot_required=False,
+                message="ok",
+            )
+            for e in entries
+        )
+        return DriverJobResult(
+            job_id=str(kwargs["job_id"]), vendors=("linkdata",), tasks=tasks
+        )
+
+    monkeypatch.setattr(executor_module, "run_driver_job", _fake_run_driver_job)
+    for extra, expected in (([], False), (["--reboot"], True)):
+        result = CliRunner().invoke(
+            cli,
+            [
+                "driver",
+                "install",
+                "-i",
+                "inventory.yaml",
+                "--drivers",
+                str(drivers_root),
+                "--yes",
+                *extra,
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert captured[-1]["reboot"] is expected
+
+
+def test_install_help_mentions_reboot_is_opt_in() -> None:
+    result = CliRunner().invoke(cli, ["driver", "install", "--help"])
+    assert result.exit_code == 0
+    assert "--reboot" in result.output
+    assert "默认不重启" in result.output
+
+
 def test_install_has_no_version_option() -> None:
     result = CliRunner().invoke(cli, ["driver", "install", "--help"])
     assert result.exit_code == 0

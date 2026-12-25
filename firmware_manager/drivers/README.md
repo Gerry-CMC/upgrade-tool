@@ -250,7 +250,18 @@ fwmanager driver upload \
   - `<privilege>` 只来自 `SSHManager.privilege_prefix()`（无 NOPASSWD 即 `PERM_DENIED` 失败）。
 - 装完用 `modinfo -F version` 与目标版本做 `version_compare` 比对，不等即
   `VERIFY_VERSION_MISMATCH`。
-- **不自动重启**：新驱动要重启才加载，结果里只回传 `reboot_required`。
+- **默认不自动重启（D9）**：结果里始终回传 `reboot_required`，重启由现场决定。
+  只有显式开启——CLI 加 `--reboot`，或 GUI 勾「安装后重启主机」——才在该主机**全部驱动都装完**
+  后重启**一次**（`drivers/reboot.py`）：先下发 `nohup shutdown -r now …`（`run_detached`，
+  与固件 `_issue_reboot` 逐字同口径），再等主机离线（下行门 `min(max(reboot_timeout//6,30),120)`s，
+  防「命令刚返回 SSH 还通就秒判已回环」），最后用剩余 `settings.timeout.reboot_timeout` 预算等回环；
+  回环后重连复验每条已装模块：`/sys/module/<m>/version`（运行版本）== 目标 且 `lsmod` 已加载 →
+  `INSTALLED` 且 `reboot_required=False`（说明写「已重启并生效（运行版本 X）」）；
+  模块未加载或运行版本不符 → `VERIFY_VERSION_MISMATCH`；重启下发失败/未离线/未回环 →
+  `REBOOT_TIMEOUT`（保留 `installed_version` 便于对账）。重启日志单独落 `<host_id>__reboot.log`。
+- 版本校验失败的说明会带上安装输出的最后一行（例如厂商 rpm 脚本自述「the rpm can only install in
+  the kernel 5.14.0-522.el9.x86_64」）——包与主机内核 ABI 不符时 rpm 可能仍返回 rc=0，
+  该提示直接暴露根因；这类不符重启解决不了，要换与主机内核匹配的包。
 
 ## 9. 阻断/失败码（`DriverCode`，中文名见 `DRIVER_CODE_LABELS`）
 
@@ -266,5 +277,6 @@ fwmanager driver upload \
 | `HOST_UNREACHABLE` / `AUTH_FAILED` / `HOST_PROBE_FAILED` | 探针阶段失败 | 装前 |
 | `PACKAGE_SHA256_MISMATCH` / `UPLOAD_FAILED` | 上传前的包校验 / 上传失败 | 安装 |
 | `PERM_DENIED` / `INSTALL_FAILED` / `VERIFY_VERSION_MISMATCH` | 提权 / 安装 / 版本校验失败 | 安装 |
+| `REBOOT_TIMEOUT` | 安装成功但「安装后重启主机」未完成（下发失败 / 未离线 / 未回环 / 复验前重连失败） | 安装后 |
 
 「装前」阶段的阻断**一条命令都不下发**，结果里不会出现已上传的痕迹。

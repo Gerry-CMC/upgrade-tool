@@ -7,7 +7,9 @@
 * 每主机独立一条，池大小复用 ``settings.execution.max_hosts``（与固件并发同一个旋钮）；
 * 安装命令只走 :func:`~firmware_manager.drivers.commands.render_install`，
   提权前缀只取 ``SSHManager.privilege_prefix()``（固定 ``sudo -n``）；
-* **不自动重启**（D9）：结果里带 ``reboot_required=True``，重启由操作员决定。
+* **不自动重启**（D9）：结果里带 ``reboot_required=True``，重启由操作员决定 ——
+  只有用户**显式开启**「安装后重启」（CLI ``--reboot`` / GUI 勾选框）时，才在该主机
+  全部驱动装完后重启**一次**，回环后复验运行版本（见 ``drivers/reboot.py``）。
 
 每条远端命令都记进 ``<job_dir>/<host_id>__<vendor>_<module>.log``，行首带阶段名
 （探针 / 上传 / 安装 / 校验）—— 「只读命令被阶段名盖住」是既有工程踩过的坑
@@ -20,7 +22,7 @@ import contextlib
 import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -37,6 +39,7 @@ from ..versioning import version_compare
 from . import commands
 from .models import DRIVER_CODE_LABELS, DriverCode
 from .planner import ACTION_INSTALL, DriverPlanEntry
+from .reboot import reboot_host
 from .report import write_summary
 
 RESULT_INSTALLED: Final[str] = "INSTALLED"
@@ -238,10 +241,19 @@ def _install_one(
                 break
         journal.line("校验", f"实测版本 {actual or '（读不到）'}")
         if version_compare(actual, entry.target_version or "").order != 0:
+            message = (
+                f"安装后模块版本不符：实测 {actual or '（读不到）'}，"
+                f"目标 {entry.target_version}"
+            )
+            # 安装输出末行往往就是根因（如厂商 rpm 自述「the rpm can only install in the
+            # kernel 5.14.0-522.el9.x86_64」—— 包装了却没换模块，必须换匹配内核的包）。
+            hint = _last_output_line(combined)
+            if hint:
+                message = f"{message}（安装输出末行：{hint[:200]}）"
             return _fail(
                 entry,
                 DriverCode.VERIFY_VERSION_MISMATCH,
-                f"安装后模块版本不符：实测 {actual or '（读不到）'}，目标 {entry.target_version}",
+                message,
                 installed=actual or None,
             )
 
@@ -272,6 +284,135 @@ def _install_one(
             ssh.close()
 
 
+def _first_line(text: str) -> str:
+    for row in (text or "").splitlines():
+        if row.strip():
+            return row.strip()
+    return ""
+
+
+def _last_output_line(text: str) -> str:
+    rows = [row.strip() for row in (text or "").splitlines() if row.strip()]
+    return rows[-1] if rows else ""
+
+
+def _fail_task(task: DriverTaskResult, code: DriverCode, message: str) -> DriverTaskResult:
+    """把一条已装结果改判为失败（保留 installed_version / target_version，便于对账）。"""
+    return replace(
+        task,
+        result=RESULT_FAILED,
+        code=code,
+        loaded=False,
+        reboot_required=False,
+        message=message,
+    )
+
+
+def _verify_after_reboot(
+    task: DriverTaskResult, executor: RemoteExecutor, *, journal: _Journal
+) -> DriverTaskResult:
+    """重启回环后复验：运行版本（sysfs）+ 磁盘版本（modinfo）+ 是否加载，三者对齐目标才算生效。"""
+    running = _first_line(executor.run(commands.render_running_module_version(task.module)).stdout)
+    disk = _first_line(executor.run(commands.render_module_version(task.module)).stdout)
+    loaded = executor.run(commands.render_module_loaded(task.module)).is_success
+    journal.line(
+        "重启校验",
+        f"{task.module} 运行版本={running or '（读不到）'} 磁盘版本={disk or '（读不到）'} 已加载={loaded}",
+    )
+    target = task.target_version or ""
+    active = running or disk
+    if loaded and version_compare(active, target).order == 0:
+        return replace(
+            task,
+            result=RESULT_INSTALLED,
+            code=None,
+            installed_version=active,
+            loaded=True,
+            reboot_required=False,
+            message=f"安装完成（{active}），已重启并生效（运行版本 {active}）",
+        )
+    if not loaded:
+        return replace(
+            task,
+            result=RESULT_FAILED,
+            code=DriverCode.VERIFY_VERSION_MISMATCH,
+            installed_version=active or None,
+            loaded=False,
+            reboot_required=False,
+            message=(
+                f"重启后模块 {task.module} 未加载：运行版本读不到"
+                f"（磁盘版本 {disk or '读不到'}，目标 {target}）"
+            ),
+        )
+    return replace(
+        task,
+        result=RESULT_FAILED,
+        code=DriverCode.VERIFY_VERSION_MISMATCH,
+        installed_version=active or None,
+        loaded=True,
+        reboot_required=False,
+        message=f"重启后运行版本与目标不符：实测 {active}，目标 {target}",
+    )
+
+
+def _reboot_and_reverify(
+    host: Host,
+    tasks: Sequence[DriverTaskResult],
+    *,
+    settings: Settings,
+    journal: _Journal,
+) -> tuple[DriverTaskResult, ...]:
+    """「安装后重启」：同一主机只重启一次；回环后重连并逐条复验运行版本。
+
+    重启失败/未回环 → 本次已装成功（``INSTALLED``）的条目改判 ``REBOOT_TIMEOUT``
+    （不是安装失败：包已经装上了，只是没加载生效）。
+    """
+    journal.line("重启", f"已开启「安装后重启」：重启 {host.address} 让新驱动加载生效")
+    ok, note = reboot_host(host, settings)
+    journal.line("重启", note)
+    if not ok:
+        return tuple(
+            _fail_task(t, DriverCode.REBOOT_TIMEOUT, f"安装完成（{t.installed_version}），但重启未完成：{note}")
+            if t.result == RESULT_INSTALLED
+            else t
+            for t in tasks
+        )
+
+    ssh = SSHManager(host, settings)
+    try:
+        connected = ssh.connect()
+        if not connected.is_success:
+            message = f"安装完成且主机已重启，但复验前重连失败：{connected.message}"
+            journal.line("重启校验", message)
+            return tuple(
+                _fail_task(t, DriverCode.REBOOT_TIMEOUT, message)
+                if t.result == RESULT_INSTALLED
+                else t
+                for t in tasks
+            )
+        executor = RemoteExecutor(ssh, settings)
+        updated: list[DriverTaskResult] = []
+        for task in tasks:
+            if task.result != RESULT_INSTALLED:
+                updated.append(task)
+                continue
+            try:
+                updated.append(_verify_after_reboot(task, executor, journal=journal))
+            except Exception as exc:  # noqa: BLE001 - 单条复验失败不拖垮整机
+                journal.line("重启校验", f"{task.module} 复验异常：{type(exc).__name__}: {exc}")
+                updated.append(
+                    _fail_task(
+                        task,
+                        DriverCode.VERIFY_VERSION_MISMATCH,
+                        f"重启后复验异常：{type(exc).__name__}: {exc}",
+                    )
+                )
+        return tuple(updated)
+    finally:
+        with contextlib.suppress(Exception):
+            ssh.close()
+
+
 def _install_host(
     host_id: str,
     entries: Sequence[DriverPlanEntry],
@@ -280,8 +421,13 @@ def _install_host(
     settings: Settings,
     layout: Layout,
     job_id: str,
+    reboot: bool = False,
 ) -> tuple[DriverTaskResult, ...]:
-    """一台主机上的多个驱动任务**串行**（同机并发跑两个 rpm/dpkg 会抢包管理器锁）。"""
+    """一台主机上的多个驱动任务**串行**（同机并发跑两个 rpm/dpkg 会抢包管理器锁）。
+
+    ``reboot=True``（用户显式开启「安装后重启」）时，本机全部驱动装完后只重启一次，
+    回环后复验运行版本 —— 避免「包已装、内核里跑的还是旧模块」看起来与目标版本不符。
+    """
     job_dir = layout.job_dir(job_id)
     tasks: list[DriverTaskResult] = []
     for entry in entries:
@@ -289,6 +435,16 @@ def _install_host(
         journal = _Journal(job_dir / log_name, host_id)
         tasks.append(
             _install_one(entry, host, settings=settings, layout=layout, job_id=job_id, journal=journal)
+        )
+    if reboot and host is not None and any(t.result == RESULT_INSTALLED for t in tasks):
+        reboot_log = f"{assert_path_safe(host_id, 'host_id')}__reboot.log"
+        tasks = list(
+            _reboot_and_reverify(
+                host,
+                tasks,
+                settings=settings,
+                journal=_Journal(job_dir / reboot_log, host_id),
+            )
         )
     return tuple(tasks)
 
@@ -300,8 +456,13 @@ def run_driver_job(
     hosts: Mapping[str, Host],
     settings: Settings,
     layout: Layout,
+    reboot: bool = False,
 ) -> DriverJobResult:
-    """按计划条目执行：跨主机并发（``max_hosts``）、同主机多驱动串行；结果按 ``task_key`` 落盘。"""
+    """按计划条目执行：跨主机并发（``max_hosts``）、同主机多驱动串行；结果按 ``task_key`` 落盘。
+
+    ``reboot``（默认 ``False``）：用户显式开启「安装后重启」时为 ``True`` —— 主机有驱动装成
+    则重启一次并复验运行版本（见 :func:`_reboot_and_reverify`）。
+    """
     job_dir = layout.job_dir(job_id)
     job_dir.mkdir(parents=True, exist_ok=True)
 
@@ -325,6 +486,7 @@ def run_driver_job(
                     settings=settings,
                     layout=layout,
                     job_id=job_id,
+                    reboot=reboot,
                 ): host_entries
                 for host_id, host_entries in by_host.items()
             }

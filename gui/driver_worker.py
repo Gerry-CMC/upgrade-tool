@@ -21,7 +21,8 @@ class DriverWorker(_BaseWorker):
     """「驱动」页签 Worker：扫描（只读探针 + 计划）或安装（探针 + 计划 + 执行）。
 
     * ``vendor``：可选过滤（``None`` = 矩阵里的全部厂商）；
-    * ``matrix_ref``：目标矩阵名或路径，空 = 仓库全量 latest。
+    * ``matrix_ref``：目标矩阵名或路径，空 = 仓库全量 latest；
+    * ``reboot``：安装成功后重启主机并复验运行版本（默认 ``False`` = 不重启）。
 
     决策全部走 :func:`firmware_manager.drivers.planner.plan_entry`（与 CLI 同一张表）；
     本 Worker 只做参数透传与把结果整理成界面行。
@@ -36,6 +37,7 @@ class DriverWorker(_BaseWorker):
         vendor: str | None = None,
         mode: str = "scan",
         matrix_ref: str = "",
+        reboot: bool = False,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -45,6 +47,7 @@ class DriverWorker(_BaseWorker):
         self._vendor = vendor
         self._mode = mode
         self._matrix_ref = matrix_ref
+        self._reboot = bool(reboot)
 
     def run(self) -> None:
         from socket import gethostname
@@ -152,13 +155,17 @@ class DriverWorker(_BaseWorker):
         job_id = new_driver_job_id(layout=self._ctx.layout, controller_host=gethostname())
 
         def _install():
-            self.progress.emit(f"开始安装/升级：{self._vendor or '矩阵范围'}（任务 {job_id}）")
+            reboot_note = "，安装成功后重启并复验" if self._reboot else "（不重启）"
+            self.progress.emit(
+                f"开始安装/升级：{self._vendor or '矩阵范围'}{reboot_note}（任务 {job_id}）"
+            )
             return run_driver_job(
                 job_id=job_id,
                 entries=entries,
                 hosts={host.id: host for host in self._hosts},
                 settings=self._ctx.settings,
                 layout=self._ctx.layout,
+                reboot=self._reboot,
             )
 
         job = self._guard("驱动安装", _install)

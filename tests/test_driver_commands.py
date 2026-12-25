@@ -73,6 +73,24 @@ def test_privilege_prefix_without_trailing_space_gets_one() -> None:
     assert debr == "sudo -n dpkg -i /tmp/d/x.deb"
 
 
+def test_reboot_command_uses_privilege_with_space_and_submit_sentinel() -> None:
+    """重启命令必须 ``sudo -n bash -c '…nohup shutdown -r now…; echo submitted'``。
+
+    * 提权前缀与 ``bash`` 之间**必须有空格**（``sudo -nbash`` 与 ``sudo -nrpm`` 同一个坑）；
+    * 必须带 ``nohup`` + 哨兵 ``submitted``（走 ``run_detached`` 读到哨兵就收手）。
+    """
+    rendered = commands.render_reboot("sudo -n")
+    assert rendered.startswith("sudo -n bash -c '")
+    assert "nohup shutdown -r now" in rendered
+    assert rendered.endswith("echo submitted'")
+
+
+def test_reboot_command_without_privilege_is_plain_bash() -> None:
+    rendered = commands.render_reboot("   ")
+    assert rendered.startswith("bash -c '")
+    assert "shutdown -r now" in rendered
+
+
 def test_privilege_prefix_whitespace_is_normalized() -> None:
     assert (
         commands.render_install("rpm", privilege="  sudo -n  ", package="/tmp/d/x.rpm")

@@ -167,8 +167,10 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     return settings, layout
 
 
-def _run(entries, hosts, settings, layout, job_id="DRV-20261223T040000-T-001"):
-    return run_driver_job(job_id=job_id, entries=entries, hosts=hosts, settings=settings, layout=layout)
+def _run(entries, hosts, settings, layout, job_id="DRV-20261223T040000-T-001", **kw):
+    return run_driver_job(
+        job_id=job_id, entries=entries, hosts=hosts, settings=settings, layout=layout, **kw
+    )
 
 
 def test_up_to_date_host_is_not_commanded_anything(wired) -> None:
@@ -359,3 +361,160 @@ def test_summary_files_carry_module_and_vendors(wired, tmp_path: Path) -> None:
     assert payload["tasks"][0]["module"] == "ps3stor"
     lines = (job_dir / "summary.csv").read_text(encoding="utf-8").splitlines()
     assert lines[0].startswith("host_id,vendor,module,")
+
+
+# ---------------------------------------------------------------------------
+# 「安装后重启」（CLI --reboot / GUI 勾选框）：默认不重启；开启后每主机只重启一次，
+# 回环后复验运行版本（sysfs 运行版本 + modinfo 磁盘版本 + lsmod）。
+# ---------------------------------------------------------------------------
+
+
+class _RebootSpy:
+    """``executor.reboot_host`` 的打桩：记录被哪台主机调用、返回预设结论。"""
+
+    def __init__(self, result: tuple[bool, str]) -> None:
+        self.result = result
+        self.hosts: list[str] = []
+
+    def __call__(self, host: Host, settings: Settings) -> tuple[bool, str]:
+        self.hosts.append(host.id)
+        return self.result
+
+
+def _spy_reboot(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    ok: bool = True,
+    note: str = "主机已重启并回环（约 12s）",
+) -> _RebootSpy:
+    spy = _RebootSpy((ok, note))
+    monkeypatch.setattr(executor_module, "reboot_host", spy)
+    return spy
+
+
+def test_reboot_option_is_off_by_default_and_no_shutdown_is_issued(wired, monkeypatch) -> None:
+    settings, layout = wired
+    spy = _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    assert spy.hosts == []
+    assert job.tasks[0].result == RESULT_INSTALLED
+    assert job.tasks[0].reboot_required is True
+    assert not any("shutdown" in c for c in _FakeRemoteExecutor.calls)
+
+
+def test_reboot_option_reboots_once_per_host_and_reverifies_running_version(
+    wired, monkeypatch
+) -> None:
+    settings, layout = wired
+    spy = _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {
+        "modinfo": (0, "2.0.0.105\n"),
+        "cat /sys/module/": (0, "2.0.0.105\n"),
+        "lsmod": (0, "ps3stor 16384 0\n"),
+    }
+    entries = [
+        _entry(host_id="srv-001", module="ps3stor", driver_id="linkdata-ps3stor"),
+        _entry(
+            host_id="srv-001",
+            module="mpt3sas",
+            vendor="broadcom",
+            driver_id="broadcom-mpt3sas",
+            pkg=Path("mpt3sas-45.0.0.1.rpm"),
+        ),
+    ]
+    job = _run(entries, {"srv-001": _host("srv-001")}, settings, layout, reboot=True)
+    assert spy.hosts == ["srv-001"]  # 同主机两个驱动只重启一次
+    assert [t.result for t in job.tasks] == [RESULT_INSTALLED, RESULT_INSTALLED]
+    for task in job.tasks:
+        assert task.loaded is True
+        assert task.reboot_required is False
+        assert task.installed_version == "2.0.0.105"
+        assert "已重启并生效" in task.message
+    job_dir = layout.job_dir(job.job_id)
+    reboot_log = (job_dir / "srv-001__reboot.log").read_text(encoding="utf-8")
+    assert "重启" in reboot_log
+    calls = _FakeRemoteExecutor.calls
+    assert any("cat /sys/module/ps3stor/version" in c for c in calls)
+    assert any("cat /sys/module/mpt3sas/version" in c for c in calls)
+
+
+def test_reboot_running_version_mismatch_fails_the_task(wired, monkeypatch) -> None:
+    settings, layout = wired
+    _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {
+        "modinfo": (0, "2.0.0.105\n"),
+        "cat /sys/module/": (0, "2.0.0.90\n"),  # 磁盘已是新版，内核里跑的还是旧模块
+        "lsmod": (0, "ps3stor 16384 0\n"),
+    }
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, reboot=True)
+    task = job.tasks[0]
+    assert task.result == RESULT_FAILED
+    assert task.code is DriverCode.VERIFY_VERSION_MISMATCH
+    assert "重启后运行版本与目标不符" in task.message
+    assert "2.0.0.90" in task.message and "2.0.0.105" in task.message
+
+
+def test_reboot_module_not_loaded_after_reboot_fails_the_task(wired, monkeypatch) -> None:
+    settings, layout = wired
+    _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {
+        "modinfo": (0, "2.0.0.105\n"),
+        "cat /sys/module/": (0, ""),
+        "lsmod": (1, ""),
+    }
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, reboot=True)
+    task = job.tasks[0]
+    assert task.result == RESULT_FAILED
+    assert task.code is DriverCode.VERIFY_VERSION_MISMATCH
+    assert "未加载" in task.message
+
+
+def test_reboot_not_back_marks_installed_task_reboot_timeout(wired, monkeypatch) -> None:
+    settings, layout = wired
+    _spy_reboot(
+        monkeypatch, ok=False, note="主机已离线，但等待 900s 未回环（最后探测状态：ALL_DOWN）"
+    )
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, reboot=True)
+    task = job.tasks[0]
+    assert task.result == RESULT_FAILED
+    assert task.code is DriverCode.REBOOT_TIMEOUT
+    assert "重启未完成" in task.message and "未回环" in task.message
+    assert task.installed_version == "2.0.0.105"  # 包其实已装上，保留版本号对账
+
+
+def test_reboot_is_not_attempted_when_nothing_was_installed(wired, monkeypatch) -> None:
+    settings, layout = wired
+    spy = _spy_reboot(monkeypatch)
+    _FakeRemoteExecutor.responses = {"rpm -Uvh": (1, "error: boom")}
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, reboot=True)
+    assert spy.hosts == []
+    assert job.tasks[0].code is DriverCode.INSTALL_FAILED
+
+
+def test_reboot_is_not_attempted_when_host_is_up_to_date(wired, monkeypatch) -> None:
+    settings, layout = wired
+    spy = _spy_reboot(monkeypatch)
+    job = _run(
+        [_entry(action=ACTION_UP_TO_DATE)], {"srv-001": _host()}, settings, layout, reboot=True
+    )
+    assert spy.hosts == []
+    assert job.tasks[0].result == RESULT_UP_TO_DATE
+
+
+def test_verify_mismatch_message_carries_install_output_last_line(wired) -> None:
+    """现场根因（kernel ABI 不符）藏在 rpm 输出末行 —— 必须抬进失败原因。"""
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {
+        "rpm -Uvh": (
+            0,
+            "the kernel of the system is 5.14.0-162.6.1.el9_1.x86_64\n"
+            "the rpm can only install in the kernel 5.14.0-522.el9.x86_64\n",
+        ),
+        "modinfo": (0, "2.8.3.10\n"),
+    }
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout)
+    task = job.tasks[0]
+    assert task.code is DriverCode.VERIFY_VERSION_MISMATCH
+    assert "5.14.0-522.el9.x86_64" in task.message

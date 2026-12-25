@@ -47,6 +47,7 @@ headers = []
 drivers_root = ""
 vendor_editable = False
 log_readonly = False
+reboot_checkbox = {{"text": "", "checked": None}}
 if page is not None:
     from PySide6.QtWidgets import QPushButton
     buttons = [b.text() for b in page.findChildren(QPushButton)]
@@ -55,6 +56,9 @@ if page is not None:
     drivers_root = page.drivers_root_edit.text()
     vendor_editable = page.driver_vendor_combo.isEditable()
     log_readonly = page.driver_log.isReadOnly()
+    box = getattr(page, "driver_reboot_checkbox", None)
+    if box is not None:
+        reboot_checkbox = {{"text": box.text(), "checked": box.isChecked()}}
 matrix_options = []
 if page is not None:
     matrix_options = [
@@ -95,6 +99,7 @@ print({_MARK!r} + json.dumps({{
     "log_readonly": log_readonly,
     "matrix_options": matrix_options,
     "upload": upload,
+    "reboot_checkbox": reboot_checkbox,
 }}, ensure_ascii=False))
 """
     proc = subprocess.run(
@@ -148,6 +153,24 @@ def test_driver_inputs_default_to_drivers_repo_and_editable_vendor(driver_ui: di
     assert driver_ui["drivers_root"] == "drivers"
     assert driver_ui["vendor_editable"] is True
     assert driver_ui["log_readonly"] is True
+
+
+def test_driver_tab_has_reboot_checkbox_default_off(driver_ui: dict) -> None:
+    """「安装后重启主机」勾选框必须在，且**默认不勾**（D9：默认不自动重启）。"""
+    box = driver_ui["reboot_checkbox"]
+    assert box["text"] == "安装后重启主机"
+    assert box["checked"] is False
+
+
+def test_driver_worker_accepts_reboot_flag() -> None:
+    """Worker 把 ``reboot`` 透传进 ``run_driver_job`` —— 默认 False，勾选后 True。"""
+    import inspect
+
+    from gui.driver_worker import DriverWorker
+
+    params = inspect.signature(DriverWorker.__init__).parameters
+    assert "reboot" in params
+    assert params["reboot"].default is False
 
 
 def test_driver_worker_is_exported() -> None:

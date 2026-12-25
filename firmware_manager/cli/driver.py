@@ -4,7 +4,8 @@
 
 * 不进固件 Job / FSM / SQLite 任务表；产物只落 ``<workspace>/logs/DRV-<时间>-<主控>-<seq>/``
   （``summary.csv`` / ``result.json`` / 每主机一份 ``<host_id>.log``）；
-* 只做「安装/升级 + 安装后版本校验」，**不含卸载 / 降级 / 回滚**，**不自动重启**；
+* 只做「安装/升级 + 安装后版本校验」，**不含卸载 / 降级 / 回滚**；**默认不自动重启**
+  （``--reboot`` 显式开启：主机有驱动装成则重启一次，回环后复验运行版本）；
 * 卡下系统（操作系统所在盘挂在受管卡下）一律阻断，不做 ``.ko`` 拷贝 / initramfs 重建。
 
 三个子命令：
@@ -168,7 +169,10 @@ def _print_summary(entries: tuple[DriverPlanEntry, ...], *, output_format: str) 
 
 @click.group(
     name="driver",
-    help="产品卡内核驱动（rpm/deb）：主机级安装与升级（不含卸载/降级/回滚，不自动重启）。",
+    help=(
+        "产品卡内核驱动（rpm/deb）：主机级安装与升级"
+        "（不含卸载/降级/回滚；默认不重启，--reboot 可选安装后重启并复验）。"
+    ),
 )
 def driver() -> None:
     """驱动子命令组。"""
@@ -290,7 +294,7 @@ def driver_scan(
 
 @driver.command(
     name="install",
-    help="安装/升级驱动：上传包 → 包管理器安装 → 模块版本校验（不自动重启）。",
+    help="安装/升级驱动：上传包 → 包管理器安装 → 模块版本校验（默认不重启；--reboot 安装后重启并复验）。",
 )
 @inventory_option
 @drivers_option
@@ -301,6 +305,11 @@ def driver_scan(
     "-v", "--vendor", "vendors", multiple=True, help="只处理这些厂商（缺省=矩阵里的全部厂商）"
 )
 @click.option("--dry-run", is_flag=True, help="只出计划（探针 + 决策），不上传、不安装")
+@click.option(
+    "--reboot",
+    is_flag=True,
+    help="安装成功后重启主机并等回环，再复验运行版本（默认不重启；会断开该主机的所有会话）",
+)
 @click.option("--yes", is_flag=True, help="不询问确认")
 @format_option
 @workspace_option
@@ -313,6 +322,7 @@ def driver_install(
     matrix_ref: str,
     vendors: tuple[str, ...],
     dry_run: bool,
+    reboot: bool,
     yes: bool,
     output_format: str,
     workspace: Path | None,
@@ -362,8 +372,10 @@ def driver_install(
     if not yes:
         drivers = ", ".join(spec.driver_key for spec in matrix.specs)
         host_count = len({e.host_id for e in installable})
+        reboot_note = "，安装成功后将重启主机并复验运行版本" if reboot else ""
         click.confirm(
-            f"将在 {host_count} 台主机上执行 {len(installable)} 个驱动任务（{drivers}），继续？",
+            f"将在 {host_count} 台主机上执行 {len(installable)} 个驱动任务"
+            f"（{drivers}{reboot_note}），继续？",
             abort=True,
         )
 
@@ -377,6 +389,7 @@ def driver_install(
         hosts=hosts_by_id,
         settings=ctx.settings,
         layout=ctx.layout,
+        reboot=reboot,
     )
     for task in job.tasks:
         click.echo(render_result_line(task))
