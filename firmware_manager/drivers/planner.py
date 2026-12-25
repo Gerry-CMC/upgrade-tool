@@ -7,6 +7,11 @@
   启动链，哪怕"只是同版本重装"也不做（用户口径：卡下系统直接阻断）；
 * ``BOOT_STATE_UNKNOWN`` 也在版本判定之前：拿不到启动盘归属就不装（fail-closed，
   与 ``Device.is_boot_device == "unknown"`` 按 yes 处理的既有口径一致）；
+* 「已安装」口径（防误判）：必须**同时**满足 ① 驱动包在包管理器里已安装（``rpm -q`` /
+  ``dpkg-query``）② 内核模块已加载（``lsmod``）。只有其一或只有磁盘 ``.ko``（残留）一律按
+  ``INSTALL``（未安装）处理，并在 ``reason`` 写明原因（残留版本只写进理由，不当已装版本）；
+* 已生效时版本取 ``/sys/module/<m>/version``（运行版本）优先、磁盘 ``modinfo`` 版本兜底：
+  刚 rpm 升级完还没重载/重启时磁盘已是新版但内核仍跑旧版，会如实按运行版本判升级；
 * ``installed`` 读不到 / 不可解析 → 按 ``INSTALL`` 处理（驱动安装本来就要覆盖这种情况），
   但 ``message`` 里写明"读不到"，不假装它是升级。
 """
@@ -16,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from ..versioning import version_compare
 from .models import DRIVER_CODE_LABELS, DriverCode, DriverManifest
@@ -186,7 +191,10 @@ def plan_entry(
         )
 
     manifest = candidate.manifest
-    installed = probe.version_of(manifest.module)
+    disk_version = probe.version_of(manifest.module)
+    running_version = probe.running_version_of(manifest.module)
+    loaded = bool(probe.module_loaded.get(manifest.module, False))
+    pkg_ok = probe.package_installed(manifest.module, manifest.package.name)
 
     card_blocked = _card_block(
         probe, manifest, host_id=host_id, vendor_key=vendor_key, module=module_key, os_key=os_key
@@ -203,7 +211,7 @@ def plan_entry(
             f"驱动包格式 {manifest.package.format} 与目标机包管理器"
             f"（{probe.pkg_manager or '未探测到'}）不符",
             os_key=os_key,
-            installed=installed,
+            installed=disk_version,
             target=manifest.version,
         )
 
@@ -215,7 +223,7 @@ def plan_entry(
             DriverCode.BOOT_STATE_UNKNOWN,
             "读不到启动盘所属控制器（lsblk 失败或输出为空），无法排除卡下系统",
             os_key=os_key,
-            installed=installed,
+            installed=disk_version,
             target=manifest.version,
         )
 
@@ -228,7 +236,7 @@ def plan_entry(
             f"数据库里没有该主机 {vendor_key} 卡的 PCI 地址（请先执行 fwmanager scan 发现设备），"
             "无法排除卡下系统",
             os_key=os_key,
-            installed=installed,
+            installed=disk_version,
             target=manifest.version,
         )
 
@@ -243,19 +251,54 @@ def plan_entry(
             f"操作系统所在磁盘挂在受管卡下（启动盘 BDF：{', '.join(sorted(boot & cards))}），"
             "按安全口径阻断驱动安装",
             os_key=os_key,
-            installed=installed,
+            installed=disk_version,
             target=manifest.version,
         )
 
-    if installed and version_compare(installed, manifest.version).order == 0:
+    active_version = running_version or disk_version
+    if not pkg_ok:
+        residue = f"磁盘残留 {manifest.module}.ko（版本 {disk_version}），" if disk_version else ""
+        loaded_note = f"模块当前{'仍在内存加载' if loaded else '未加载'}，"
+        return _install_plan(
+            candidate,
+            host_id=host_id,
+            vendor=vendor_key,
+            os_key=os_key,
+            installed=None,
+            target=manifest.version,
+            reason=(
+                f"包 {manifest.package.name} 未在包管理器安装记录中（{loaded_note}{residue}按未安装处理），"
+                "按安装处理"
+            ),
+        )
+    if not loaded:
+        return _install_plan(
+            candidate,
+            host_id=host_id,
+            vendor=vendor_key,
+            os_key=os_key,
+            installed=None,
+            target=manifest.version,
+            reason=(
+                f"包 {manifest.package.name} 已安装但模块 {manifest.module} 未加载（未生效"
+                + (f"，磁盘模块版本 {disk_version}" if disk_version else "")
+                + "），按安装处理"
+            ),
+        )
+
+    state_note = (
+        f"包已安装、模块已加载（运行版本 {running_version or '未上报'}，"
+        f"磁盘模块版本 {disk_version or '未知'}）"
+    )
+    if active_version and version_compare(active_version, manifest.version).order == 0:
         return DriverPlanEntry(
             host_id=host_id,
             vendor=vendor_key,
             action=ACTION_UP_TO_DATE,
             code=None,
-            reason=f"已安装版本 {installed} 与目标版本一致",
+            reason=f"{state_note}，当前生效版本 {active_version} 与目标版本一致",
             os_key=os_key,
-            installed_version=installed,
+            installed_version=active_version,
             target_version=manifest.version,
             package_path=None,
             driver_id=manifest.id,
@@ -264,36 +307,58 @@ def plan_entry(
             package_sha256=manifest.package.sha256,
         )
 
-    if installed:
-        order = version_compare(manifest.version, installed).order
+    if active_version:
+        order = version_compare(manifest.version, active_version).order
         if order is None:
             # 已装版本不可解析：按需安装处理（覆盖安装目标版本），不猜大小。
-            action_note = f"已装版本 {installed} 不可解析，按覆盖安装处理"
+            action_note = f"{state_note}；已装版本 {active_version} 不可解析，按覆盖安装处理"
         elif order < 0:
             return _skip(
                 host_id,
                 vendor_key,
                 module_key,
                 DriverCode.DOWNGRADE_NOT_SUPPORTED,
-                f"已安装版本 {installed} 高于目标版本 {manifest.version}（本功能不做降级）",
+                f"{state_note}；已生效版本 {active_version} 高于目标版本 {manifest.version}（本功能不做降级）",
                 os_key=os_key,
-                installed=installed,
+                installed=active_version,
                 target=manifest.version,
             )
         else:
-            action_note = f"升级 {installed} → {manifest.version}"
+            action_note = f"{state_note}；升级 {active_version} → {manifest.version}"
     else:
-        action_note = f"未检测到已安装的 {manifest.module} 模块，按首次安装处理"
+        action_note = f"{state_note}；读不到模块版本，按覆盖安装处理"
 
-    return DriverPlanEntry(
+    return _install_plan(
+        candidate,
         host_id=host_id,
         vendor=vendor_key,
+        os_key=os_key,
+        installed=active_version,
+        target=manifest.version,
+        reason=action_note,
+    )
+
+
+def _install_plan(
+    candidate: Any,
+    *,
+    host_id: str,
+    vendor: str,
+    os_key: str,
+    installed: str | None,
+    target: str,
+    reason: str,
+) -> DriverPlanEntry:
+    manifest = candidate.manifest
+    return DriverPlanEntry(
+        host_id=host_id,
+        vendor=vendor,
         action=ACTION_INSTALL,
         code=None,
-        reason=action_note,
+        reason=reason,
         os_key=os_key,
         installed_version=installed,
-        target_version=manifest.version,
+        target_version=target,
         package_path=candidate.package_path,
         driver_id=manifest.id,
         module=manifest.module,

@@ -78,6 +78,20 @@ def _probe(**overrides: object) -> HostProbe:
     return HostProbe(**base)  # type: ignore[arg-type]
 
 
+def _installed_probe(**overrides: object) -> HostProbe:
+    """包在 + 模块已加载（= 已生效安装）；默认运行版本与磁盘 modinfo 版本一致。"""
+    merged: dict[str, object] = {
+        "module_loaded": {"ps3stor": True},
+        "package_names": {"ps3stor": ("ps3stor",)},
+        "installed_packages": frozenset({"ps3stor"}),
+    }
+    merged.update(overrides)
+    if "running_versions" not in merged:
+        versions = merged.get("module_versions") or {}
+        merged["running_versions"] = {"ps3stor": versions.get("ps3stor")}
+    return _probe(**merged)
+
+
 def _plan(probe: HostProbe | None, repo: DriverRepository, **kwargs: object) -> DriverPlanEntry:
     return plan_entry(
         probe,
@@ -149,7 +163,7 @@ def test_system_on_card_is_blocked(repo: DriverRepository) -> None:
 
 
 def test_same_version_is_up_to_date(repo: DriverRepository) -> None:
-    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.105"}), repo)
+    entry = _plan(_installed_probe(module_versions={"ps3stor": "2.0.0.105"}), repo)
     assert (entry.action, entry.code) == ("UP_TO_DATE", None)
     assert entry.installed_version == "2.0.0.105"
 
@@ -167,7 +181,7 @@ def test_older_installed_is_upgrade_install(repo: DriverRepository) -> None:
 
 
 def test_newer_installed_is_downgrade_block(repo: DriverRepository) -> None:
-    entry = _plan(_probe(module_versions={"ps3stor": "2.0.0.200"}), repo)
+    entry = _plan(_installed_probe(module_versions={"ps3stor": "2.0.0.200"}), repo)
     assert (entry.action, entry.code) == ("SKIP", DriverCode.DOWNGRADE_NOT_SUPPORTED)
 
 
@@ -281,3 +295,72 @@ def test_manifest_without_pci_ids_matches_any_host(repo: DriverRepository) -> No
     """旧清单（没写 pci_ids）行为不变：不按卡过滤。"""
     entry = _plan(_probe(pci_ids=(), pci_state_known=False), repo)
     assert entry.action == "INSTALL"
+
+
+def test_leftover_ko_without_package_is_not_treated_as_installed(repo: DriverRepository) -> None:
+    """用户现场：rpm 已卸、lsmod 无模块、磁盘残留 ps3stor.ko 读出 2.8.3.10（比目标 2.0.0.105 还高）。"""
+    entry = _plan(
+        _probe(module_versions={"ps3stor": "2.8.3.10"}, module_loaded={"ps3stor": False}),
+        repo,
+    )
+    assert (entry.action, entry.code) == ("INSTALL", None)
+    assert entry.installed_version is None
+    assert "未在包管理器" in entry.reason and "残留" in entry.reason
+
+
+def test_loaded_module_without_package_is_not_treated_as_installed(repo: DriverRepository) -> None:
+    entry = _plan(
+        _probe(module_versions={"ps3stor": "2.0.0.105"}, module_loaded={"ps3stor": True}),
+        repo,
+    )
+    assert entry.action == "INSTALL"
+    assert entry.installed_version is None
+
+
+def test_package_installed_but_module_not_loaded_is_not_up_to_date(repo: DriverRepository) -> None:
+    probe = _probe(
+        module_versions={"ps3stor": "2.0.0.105"},
+        module_loaded={"ps3stor": False},
+        package_names={"ps3stor": ("ps3stor",)},
+        installed_packages=frozenset({"ps3stor"}),
+    )
+    entry = _plan(probe, repo)
+    assert (entry.action, entry.code) == ("INSTALL", None)
+    assert "已加载" in entry.reason or "未加载" in entry.reason
+
+
+def test_running_old_version_after_disk_upgrade_is_not_up_to_date(repo: DriverRepository) -> None:
+    """磁盘 .ko 已是 2.0.0.105，但内核里跑的还是 2.0.0.90 → 显示运行版本并判升级（装后重载）。"""
+    entry = _plan(
+        _installed_probe(
+            module_versions={"ps3stor": "2.0.0.105"},
+            running_versions={"ps3stor": "2.0.0.90"},
+        ),
+        repo,
+    )
+    assert (entry.action, entry.code) == ("INSTALL", None)
+    assert entry.installed_version == "2.0.0.90"
+    assert "运行版本" in entry.reason
+
+
+def test_running_version_used_even_when_disk_modinfo_missing(repo: DriverRepository) -> None:
+    entry = _plan(
+        _installed_probe(module_versions={"ps3stor": None}, running_versions={"ps3stor": "2.0.0.105"}),
+        repo,
+    )
+    assert (entry.action, entry.code) == ("UP_TO_DATE", None)
+    assert entry.installed_version == "2.0.0.105"
+
+
+def test_package_name_differs_from_module_uses_manifest_package_name(repo: DriverRepository) -> None:
+    """manifest.package.name 与模块名不同时，以包管理器查 manifest.package.name 为准。"""
+    entry = _plan(
+        _probe(
+            module_versions={"ps3stor": "2.0.0.105"},
+            module_loaded={"ps3stor": True},
+            package_names={"ps3stor": ("ps3stor",)},
+            installed_packages=frozenset({"ps3stor"}),
+        ),
+        repo,
+    )
+    assert entry.action == "UP_TO_DATE"

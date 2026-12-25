@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Iterable
 from typing import Final
 
 from ..adapters.base import _BOOT_DEVICE_BDFS_COMMAND
@@ -42,8 +43,17 @@ MODULE_VERSION: Final[str] = (
     "[ -n \"$p\" ] && modinfo -F version \"$p\" 2>/dev/null | head -1"
 )
 
-#: 模块是否已加载（只做记录，不判失败 —— 新装的驱动要重启才加载）。
+#: 模块是否已加载（判定「已安装且生效」的必要条件之一）。
 MODULE_LOADED: Final[str] = "lsmod | grep -w {module}"
+
+#: 运行中内核模块的版本（``/sys/module/<m>/version``）；模块未加载时不存在该文件。
+RUNNING_MODULE_VERSION: Final[str] = "cat /sys/module/{module}/version 2>/dev/null"
+
+#: 包管理器安装记录查询（只回**已安装**的包名；未安装的候选包靠 stderr 重定向丢弃）。
+#: ``rpm -q`` 多包查询里只要有一个未安装整体 rc 就是 1，但 stdout 仍列出已装包，解析端不看 rc。
+PACKAGE_QUERY_RPM: Final[str] = "rpm -q --qf '%{NAME}\\n' {names} 2>/dev/null"
+PACKAGE_QUERY_DEB: Final[str] = "dpkg-query -W -f='${Package} ${Status}\\n' {names} 2>/dev/null"
+_PACKAGE_QUERIES: Final[dict[str, str]] = {"rpm": PACKAGE_QUERY_RPM, "deb": PACKAGE_QUERY_DEB}
 
 #: 启动盘控制器 BDF（与 ``adapters/base.py`` 同一份实现）。
 BOOT_DEVICE_BDFS: Final[str] = _BOOT_DEVICE_BDFS_COMMAND
@@ -69,6 +79,24 @@ def render_module_version(module: str) -> str:
 
 def render_module_loaded(module: str) -> str:
     return MODULE_LOADED.format(module=module)
+
+
+def render_running_module_version(module: str) -> str:
+    return RUNNING_MODULE_VERSION.format(module=module)
+
+
+def render_package_query(pkg_manager: str, package_names: Iterable[str]) -> str:
+    """拼只读包查询命令；``names`` 已去重排序并逐个 ``shlex.quote``。空名单/未知格式抛 ValueError。"""
+    template = _PACKAGE_QUERIES.get(pkg_manager)
+    if template is None:
+        msg = f"未知包管理器：{pkg_manager!r}（只支持 rpm / deb）"
+        raise ValueError(msg)
+    names = sorted({str(name).strip() for name in package_names if str(name).strip()})
+    if not names:
+        msg = "包名列表为空，无法查询包管理器"
+        raise ValueError(msg)
+    # 不能用 .format：查询格式串里自带 %{NAME} / ${Package} 花括号
+    return template.replace("{names}", " ".join(shlex.quote(name) for name in names))
 
 
 #: 目标机 PCI 设备表（只读）：每行 ``vvvv:dddd:svvv:sddd``（子系统读不到时该段为空）。

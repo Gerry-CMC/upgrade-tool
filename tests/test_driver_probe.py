@@ -144,3 +144,39 @@ def test_probe_empty_pci_inventory_is_not_known() -> None:
     )
     assert probe.pci_state_known is False
     assert probe.pci_ids == ()
+
+
+def test_probe_queries_package_manager_and_running_version() -> None:
+    responses = _rhel_responses()
+    responses["rpm -q "] = (1, "ps3stor\n")  # 部分包未装时 rpm -q 整体 rc=1，但 stdout 仍列出已装包
+    responses["cat /sys/module/"] = (0, "2.0.0.88\n")
+    probe = probe_host(
+        _FakeExecutor(responses),
+        host_id="srv-001",
+        modules=("ps3stor", "mpt3sas"),
+        package_names={"ps3stor": ("ps3stor", "ps3stor-driver"), "mpt3sas": ("mpt3sas",)},
+        timeout=60,
+    )
+    assert probe.installed_packages == frozenset({"ps3stor"})
+    assert probe.running_versions == {"ps3stor": "2.0.0.88", "mpt3sas": "2.0.0.88"}
+    assert probe.package_installed("ps3stor", "ps3stor") is True
+    assert probe.package_installed("mpt3sas", "mpt3sas") is False
+
+
+def test_probe_deb_package_query_only_counts_install_ok_installed() -> None:
+    responses = _rhel_responses()
+    responses[commands.PKG_MANAGER] = (0, "deb\n")
+    responses["dpkg-query -W"] = (
+        0,
+        "sxe2 install ok installed\nolddrv deinstall ok config-files\n",
+    )
+    probe = probe_host(
+        _FakeExecutor(responses),
+        host_id="srv-002",
+        modules=("sxe2", "olddrv"),
+        package_names={"sxe2": ("sxe2",), "olddrv": ("olddrv",)},
+        timeout=60,
+    )
+    assert probe.installed_packages == frozenset({"sxe2"})
+    assert probe.package_installed("sxe2", "sxe2") is True
+    assert probe.package_installed("olddrv", "olddrv") is False

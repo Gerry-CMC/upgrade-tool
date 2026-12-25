@@ -53,6 +53,7 @@ class DriverWorker(_BaseWorker):
         from firmware_manager.drivers.service import (
             modules_for_specs,
             new_driver_job_id,
+            package_names_for_specs,
             pci_by_host,
             probe_hosts,
         )
@@ -93,7 +94,12 @@ class DriverWorker(_BaseWorker):
                 }
             modules = modules_for_specs(repo, matrix.specs)
             self.progress.emit(f"探测 {len(self._hosts)} 台主机（模块：{'、'.join(modules)}）…")
-            probes = probe_hosts(self._hosts, modules=modules, settings=self._ctx.settings)
+            probes = probe_hosts(
+                self._hosts,
+                modules=modules,
+                settings=self._ctx.settings,
+                package_names=package_names_for_specs(repo, matrix.specs, modules),
+            )
             from firmware_manager.drivers.planner import plan_matrix
 
             pci_by = pci_by_host(self._hosts, matrix.vendors(), self._ctx.repo.devices_of)

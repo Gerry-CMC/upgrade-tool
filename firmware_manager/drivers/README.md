@@ -234,7 +234,16 @@ fwmanager driver upload \
 - 范围：`vendor × module` 来自目标矩阵（或仓库全量 latest，见 §5）；同一台主机上的
   多个驱动**串行**安装（并发跑两个 rpm/dpkg 会抢包管理器锁），跨主机按 `max_hosts` 并发。
 - 装之前先探针（`drivers/probe.py`）：`/etc/os-release`、`uname -m`、包管理器三态、
-  `modinfo` 已装版本、`lsmod` 是否加载、启动盘控制器 BDF。
+  磁盘 `modinfo` 模块版本、`lsmod` 是否加载、`/sys/module/<m>/version` 运行版本、
+  包管理器已装包名（`rpm -q --qf` / `dpkg-query -W` 查 `package.name` 候选，包名候选来自
+  `package_names_for_specs`）、启动盘控制器 BDF、PCI 设备表。
+- **「已安装」判定口径**（避免把残留 `.ko` 当成已装）：
+  - 必须**同时**满足 ① 驱动包在包管理器里已安装 ② 模块已加载，才判「已安装」；
+  - 已安装时的「已装版本」优先取**运行版本**（`/sys/module/<m>/version`），取不到退回磁盘 `modinfo`
+    —— 刚 rpm 升级完未重启时磁盘已是新版但内核仍跑旧版，会如实按运行版本判「升级」而不是「已达标」；
+  - 只有残留 `.ko` / 包已装但模块未加载 → 一律判 `INSTALL`（未生效），`installed_version` 留空，
+    残留版本只写进 `reason`（例如「包 ps3stor 未在包管理器安装记录中…磁盘残留 ps3stor.ko（版本 2.8.3.10）」），
+    不会因此触发 `DOWNGRADE_NOT_SUPPORTED` 或误判 `UP_TO_DATE`。
 - 安装命令逐字固定：
   - rpm：`<privilege>rpm -Uvh --force --nodeps <包>`
   - deb：`<privilege>dpkg -i <包>`

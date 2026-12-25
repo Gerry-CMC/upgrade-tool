@@ -13,7 +13,7 @@ PCI 地址来源（判「卡下系统」要用）：固件 ``scan`` 已入库的
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Final
@@ -111,7 +111,26 @@ def modules_for_specs(
     return tuple(sorted(modules))
 
 
-def _probe_one(host: Host, *, modules: Sequence[str], settings: Settings) -> HostProbe | None:
+def package_names_for_specs(
+    repository: DriverRepository, specs: Sequence[DriverTargetSpec], modules: Sequence[str]
+) -> dict[str, tuple[str, ...]]:
+    """本次探测模块 → 去重排序的包名候选（取自仓库 ``package.name``，供 rpm/dpkg 查询）。"""
+    wanted = {(spec.vendor, spec.module) for spec in specs}
+    collected: dict[str, set[str]] = {module: set() for module in modules}
+    for candidate in repository.load_all():
+        key = (candidate.manifest.vendor_key, candidate.manifest.module)
+        if key in wanted and candidate.manifest.module in collected:
+            collected[candidate.manifest.module].add(candidate.manifest.package.name)
+    return {module: tuple(sorted(names)) for module, names in collected.items() if names}
+
+
+def _probe_one(
+    host: Host,
+    *,
+    modules: Sequence[str],
+    settings: Settings,
+    package_names: Mapping[str, Sequence[str]] | None = None,
+) -> HostProbe | None:
     """一台主机的探针；连不上 / 异常一律返回 ``None``（由 planner 落 ``HOST_PROBE_FAILED``）。"""
     ssh = SSHManager(host, settings)
     try:
@@ -124,6 +143,7 @@ def _probe_one(host: Host, *, modules: Sequence[str], settings: Settings) -> Hos
             host_id=host.id,
             modules=modules,
             timeout=settings.timeout.discovery_timeout,
+            package_names=package_names,
         )
     except Exception:
         return None
@@ -133,15 +153,29 @@ def _probe_one(host: Host, *, modules: Sequence[str], settings: Settings) -> Hos
 
 
 def probe_hosts(
-    hosts: Sequence[Host], *, modules: Sequence[str], settings: Settings
+    hosts: Sequence[Host],
+    *,
+    modules: Sequence[str],
+    settings: Settings,
+    package_names: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, HostProbe | None]:
-    """并发探针（池大小 ``settings.execution.max_hosts``），返回 ``host_id → 探针或 None``。"""
+    """并发探针（池大小 ``settings.execution.max_hosts``），返回 ``host_id → 探针或 None``。
+
+    ``package_names``：模块 → 包名候选（由 :func:`package_names_for_specs` 给出）；
+    不给时按模块名查包（模块名与包名一致的常规情形）。
+    """
     if not hosts:
         return {}
     workers = max(1, min(settings.execution.max_hosts, len(hosts)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_probe_one, host, modules=modules, settings=settings): host.id
+            pool.submit(
+                _probe_one,
+                host,
+                modules=modules,
+                settings=settings,
+                package_names=package_names,
+            ): host.id
             for host in hosts
         }
         return {host_id: future.result() for future, host_id in futures.items()}
@@ -165,6 +199,7 @@ __all__ = [
     "DRIVER_JOB_ID_PREFIX",
     "build_driver_job_id",
     "modules_for_specs",
+    "package_names_for_specs",
     "new_driver_job_id",
     "next_driver_job_seq",
     "pci_by_host",

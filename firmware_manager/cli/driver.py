@@ -32,6 +32,7 @@ from ..drivers.repository import DriverRepository
 from ..drivers.service import (
     modules_for_specs,
     new_driver_job_id,
+    package_names_for_specs,
     pci_by_host,
     probe_hosts,
 )
@@ -273,7 +274,12 @@ def driver_scan(
     except DriverTargetsError as exc:
         raise click.ClickException(str(exc)) from exc
     modules = modules_for_specs(repo, matrix.specs)
-    probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
+    probes = probe_hosts(
+        target_hosts,
+        modules=modules,
+        settings=ctx.settings,
+        package_names=package_names_for_specs(repo, matrix.specs, modules),
+    )
     pci_by = pci_by_host(target_hosts, matrix.vendors(), ctx.repo.devices_of)
     entries = plan_matrix(
         target_hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
@@ -330,7 +336,12 @@ def driver_install(
     except DriverTargetsError as exc:
         raise click.ClickException(str(exc)) from exc
     modules = modules_for_specs(repo, matrix.specs)
-    probes = probe_hosts(target_hosts, modules=modules, settings=ctx.settings)
+    probes = probe_hosts(
+        target_hosts,
+        modules=modules,
+        settings=ctx.settings,
+        package_names=package_names_for_specs(repo, matrix.specs, modules),
+    )
     pci_by = pci_by_host(target_hosts, matrix.vendors(), ctx.repo.devices_of)
     entries = plan_matrix(
         target_hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
