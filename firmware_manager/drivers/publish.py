@@ -107,7 +107,12 @@ def guess_driver_fields(file_name: str) -> tuple[str, str, str]:
 #: 包文件名里的发行版标记 → ``os_key`` 的「族+版本」段。**必须与 ``osinfo.os_key`` 的产出
 #: 逐字一致**（``el8`` / ``ubuntu22.04`` / ``debian12`` / ``kylinv10`` / ``openeuler22``）。
 _OS_KEY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(?:^|[._\-+])(?:el|rhel|centos|rocky|alma(?:linux)?)(\d+)"), "el{v}"),
+    # el 家族带**次版本**（el9.1）：内核模块 ABI 按 RHEL 次版本分家，与 osinfo.os_key 同口径。
+    # 次版本只吃 1~2 位数字，避免把 el9.20241028 这种「主版本 + 日期」的标签误判成次版本。
+    (
+        re.compile(r"(?:^|[._\-+])(?:el|rhel|centos|rocky|alma(?:linux)?)(\d+(?:\.\d{1,2})?)"),
+        "el{v}",
+    ),
     (re.compile(r"ubuntu[._\-]?(\d+\.\d+)"), "ubuntu{v}"),
     (re.compile(r"(?:debian|\+deb)[._\-]?(\d+)"), "debian{v}"),
     (re.compile(r"(?:^|[._\-+])(?:kylin|ky)v?(\d+)"), "kylinv{v}"),

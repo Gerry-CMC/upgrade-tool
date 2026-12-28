@@ -16,10 +16,16 @@ def test_parse_os_release_handles_ubuntu_and_missing_values() -> None:
     assert parse_os_release("NAME=OnlyName\n") == ("", "")
 
 
-def test_el_family_uses_major_version() -> None:
-    assert os_key("rhel", "8.8", "x86_64") == "el8-x86_64"
-    assert os_key("centos", "7.9", "x86_64") == "el7-x86_64"
-    assert os_key("rocky", "8.10", "x86_64") == "el8-x86_64"
+def test_el_family_keeps_minor_version() -> None:
+    """el 族按完整 VERSION_ID 出键 —— 内核模块按次版本分 ABI，截到 el8 会让 8.x 互抢一个包。"""
+    assert os_key("rhel", "8.8", "x86_64") == "el8.8-x86_64"
+    assert os_key("centos", "7.9", "x86_64") == "el7.9-x86_64"
+    assert os_key("rocky", "8.10", "x86_64") == "el8.10-x86_64"
+
+
+def test_el_stream_major_only_version_stays_major() -> None:
+    """CentOS Stream / 只报主版本的主机 → 仍是 el9-x86_64（泛化包正好接这个键）。"""
+    assert os_key("centos", "9", "x86_64") == "el9-x86_64"
 
 
 def test_ubuntu_keeps_full_version() -> None:

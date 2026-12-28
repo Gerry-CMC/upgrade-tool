@@ -17,8 +17,11 @@
   按包名推，``-`` 归一成 ``_``（``driver.yaml`` 的 module 只认 ``[a-z0-9_]+``）；
 * ``os_key`` = **目录名定族 + 文件名定版本**，最后交 :func:`osinfo.os_key` ——
   与目标机扫描用的是同一个函数，不会出现「上传时一种写法、扫描时另一种写法」；
-* 同一 ``(模块, os_key, 版本)`` 命中多个包（``el8.4`` / ``el8.5`` / …）只留一个：
-  先比「文件名的数字 token 少」（通用包优先），再比数值大的；被丢的记在 ``note`` 里，不是悄悄丢；
+* el 家族的次版本**保留在 os_key 里**（``el9.1-x86_64``）：内核模块 ABI 按 RHEL 次版本分家，
+  截成 ``el9`` 会让 ``el9.0``…``el9.5`` 六个包互相同键去重（只剩一个，9.x 主机拿到哪个看运气）；
+* 同一 ``(模块, os_key, 版本)`` 命中多个包（同一 OS 键下的泛化包 vs 特定内核包，如
+  ``an8.9`` × ``an8.9_4.19.91``）只留一个：先比「文件名的数字 token 少」（通用包优先），
+  再比数值大的；被丢的记在 ``note`` 里，不是悄悄丢；
 * 架构不认（``loongarch64`` / ``mips64el`` 等）或连族都认不出的包**跳过并写进 note**，
   不让它们拖住整批入库。
 """
@@ -108,7 +111,11 @@ _OS_FILE_TAGS: dict[str, tuple[str, ...]] = {
 _VERSION_PREFIX: dict[str, str] = {"kylin": "v"}
 
 #: 这些族要「完整版本」（与 ``osinfo._FULL_VERSION_FAMILIES`` 对齐）。
-_FULL_VERSION: frozenset[str] = frozenset({"ubuntu", "debian"})
+#: ``rhel`` / ``centos`` / ``rocky`` / ``almalinux`` 都要保留次版本：``el9.1`` 与 ``el9.5``
+#: 是两个不同的内核 ABI（厂商按次版本分别出包），截成 ``el9`` 会让它们互相互吞 / 装错包。
+#: CentOS Stream 的包名没有次版本（``..._el9_20241028``），正则匹配不到带点数字就退回目录里的
+#: 主版本 / 文件名里的主版本 → 仍是 ``el9-x86_64``。
+_FULL_VERSION: frozenset[str] = frozenset({"ubuntu", "debian", "rhel", "centos", "rocky", "almalinux"})
 
 _VERSION_INTS_RE: re.Pattern[str] = re.compile(r"\d+")
 _DIR_HEAD_RE: re.Pattern[str] = re.compile(r"^([A-Za-z][A-Za-z]*?)[._-]?([0-9][0-9A-Za-z._]*)?$")

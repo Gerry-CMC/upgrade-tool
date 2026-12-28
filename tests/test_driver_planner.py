@@ -65,7 +65,7 @@ def _probe(**overrides: object) -> HostProbe:
     base: dict[str, object] = {
         "host_id": "srv-001",
         "os_id": "rhel",
-        "os_version": "8.8",
+        "os_version": "8",  # 主版本（VERSION_ID=8）→ os_key el8-x86_64；次版本规则见 test_driver_osinfo
         "arch": "x86_64",
         "kernel": "4.18.0-477.el8.x86_64",
         "pkg_manager": "rpm",

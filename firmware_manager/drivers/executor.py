@@ -332,11 +332,14 @@ def _install_one(
                 f"安装后模块版本不符：实测 {actual or '（读不到）'}，"
                 f"目标 {entry.target_version}"
             )
-            # 安装输出末行往往就是根因（如厂商 rpm 自述「the rpm can only install in the
-            # kernel 5.14.0-522.el9.x86_64」—— 包装了却没换模块，必须换匹配内核的包）。
-            hint = _last_output_line(combined)
+            # 根因常在安装输出的**中段**：厂商 rpm 装了却换不掉模块，会自述
+            # 「the kernel of the system is 5.14.0-162.6.1.el9_1.x86_64 /
+            #   the rpm can only install in the kernel 5.14.0-522.el9.x86_64」，
+            # 末行却只是「ps3stor-2.10.0.10_el9_20241028-1 ###」（进度条）。
+            # 所以先找内核 ABI 拒绝语句，找不到再退回末行。
+            hint = _failure_hint(combined)
             if hint:
-                message = f"{message}（安装输出末行：{hint[:200]}）"
+                message = f"{message}（安装输出：{hint[:240]}）"
             return _fail(
                 entry,
                 DriverCode.VERIFY_VERSION_MISMATCH,
@@ -378,9 +381,38 @@ def _first_line(text: str) -> str:
     return ""
 
 
-def _last_output_line(text: str) -> str:
+# 安装输出里「最可能是根因」的行的特征（小写比较）。第一条命中即可。
+_FAILURE_HINT_MARKERS: Final[tuple[str, ...]] = (
+    "can only install in the kernel",
+    "kernel of the system is",
+    "does not match the running kernel",
+    "kernel module",
+    "conflicts with",
+    "error:",
+    "failed",
+)
+
+
+def _failure_hint(text: str) -> str:
+    """从安装输出里挑根因行：内核 ABI 拒绝语句优先，其次错误行，最后退回末行。
+
+    厂商内核模块 rpm 的内核自检串常夹在进度条中间（见 ``_install_one`` 注释），
+    只看末行会把真正原因藏起来、现场只能看到「版本不符」。
+    """
     rows = [row.strip() for row in (text or "").splitlines() if row.strip()]
-    return rows[-1] if rows else ""
+    if not rows:
+        return ""
+    lowered = [(row, row.lower()) for row in rows]
+    # 内核自检常成对出现（主机内核 + 包要求内核）：两行一起给最清楚，顺序不限
+    host_kernel = next((row for row, low in lowered if "kernel of the system is" in low), "")
+    want_kernel = next((row for row, low in lowered if "can only install in the kernel" in low), "")
+    if host_kernel and want_kernel:
+        return f"{host_kernel}；{want_kernel}"
+    for marker in _FAILURE_HINT_MARKERS:
+        for row, low in lowered:
+            if marker in low:
+                return row
+    return rows[-1]
 
 
 def _fail_task(task: DriverTaskResult, code: DriverCode, message: str) -> DriverTaskResult:

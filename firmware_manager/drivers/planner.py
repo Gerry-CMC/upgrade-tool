@@ -180,13 +180,23 @@ def plan_entry(
         vendor=vendor_key, module=module_key, os_key=os_key, version=explicit_version
     )
     if candidate is None:
+        # OS 键含次版本/内核 ABI（el9.1）：装上不同次版本的内核模块，厂商 rpm 会自检拒装、
+        # 表现为「安装后版本不符」。所以这里精确匹配、不回退到主版本 —— 但要把话说全：
+        # 主机内核是什么、仓库里该驱动只有哪些 OS 键（省得现场以为路径写错）。
+        version_note = f"（点名版本 {explicit_version}）" if explicit_version else ""
+        kernel_note = f"（主机内核 {probe.kernel}）" if probe.kernel else ""
+        others = repository.os_keys(vendor=vendor_key, module=module_key)
+        keys_note = ""
+        if others:
+            shown = "、".join(others[:8]) + ("…" if len(others) > 8 else "")
+            keys_note = f"；仓库里该驱动只有这些 OS 键：{shown}"
         return _skip(
             host_id,
             vendor_key,
             module_key,
             DriverCode.PACKAGE_NOT_FOUND,
-            f"驱动仓库没有 {vendor_key}/{module_key} 在 {os_key} 下的驱动包"
-            + (f"（点名版本 {explicit_version}）" if explicit_version else ""),
+            f"驱动仓库没有 {vendor_key}/{module_key} 在 {os_key} 下的驱动包{version_note}"
+            f"{kernel_note}；OS 键按次版本/内核 ABI 精确匹配，不退回主版本{keys_note}",
             os_key=os_key,
         )
 

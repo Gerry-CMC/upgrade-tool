@@ -64,8 +64,9 @@ class TestGuessOsKeyFromPath:
         ("rel_path", "expected"),
         [
             # PS3：<OS>/rpms/<包>
-            ("Redhat8/rpms/ps3stor-2.10.3.1_el8.6-1.x86_64.rpm", "el8-x86_64"),
-            ("CentOS7/rpms/ps3stor-2.10.3.1_el7.5-1.x86_64.rpm", "el7-x86_64"),
+            ("Redhat8/rpms/ps3stor-2.10.3.1_el8.6-1.x86_64.rpm", "el8.6-x86_64"),
+            ("CentOS7/rpms/ps3stor-2.10.3.1_el7.5-1.x86_64.rpm", "el7.5-x86_64"),
+            ("CentOS9/rpms/ps3stor-2.10.3.1_el9_20241028-1.x86_64.rpm", "el9-x86_64"),
             ("AnolisOS/rpms/ps3stor-2.10.3.1_an23.2-1.aarch64.rpm", "anolis23-aarch64"),
             ("Kylin/rpms/ps3stor-2.10.3.1-52.22.ky10.x86_64.rpm", "kylinv10-x86_64"),
             ("Euler/rpms/ps3stor-2.10.3.1-1.oe2203sp4.x86_64.rpm", "openeuler22-x86_64"),
@@ -74,7 +75,8 @@ class TestGuessOsKeyFromPath:
             ("BigCloud/rpms/ps3stor-2.10.3.1-1.el8_2.bclinux.x86_64.rpm", "bclinux8-x86_64"),
             ("Ubuntu22.04.2-x86_64/deb/ps3stor-2.10.3.1-1.amd64.deb", "ubuntu22.04-x86_64"),
             # 天鹰：<ARCH>/Linux/<OS>/<包>
-            ("X86_64/Linux/RHEL8/sxe2-2.4.0.15-1_rhel_8.6.x86_64.rpm", "el8-x86_64"),
+            ("X86_64/Linux/RHEL8/sxe2-2.4.0.15-1_rhel_8.6.x86_64.rpm", "el8.6-x86_64"),
+            ("X86_64/Linux/RHEL10/sxe2-2.4.0.15-1_rhel_10.1.x86_64.rpm", "el10.1-x86_64"),
             ("X86_64/Linux/Bclinux/sxe2-2.4.0.15-1_Bclinux_21_10u4.x86_64.rpm", "bclinux21-x86_64"),
             ("X86_64/Linux/ctyunos/sxe2-2.4.0.15-1_ctyunos_22.06.x86_64.rpm", "ctyunos22-x86_64"),
             ("X86_64/Linux/OpenCloud/sxe2-2.4.0.15-1_OpenCloud_8.10.x86_64.rpm", "opencloudos8-x86_64"),
@@ -97,7 +99,7 @@ class TestGuessOsKeyFromPath:
 
     def test_flat_folder_falls_back_to_file_name(self, tmp_path: Path) -> None:
         path = _touch(tmp_path, "ps3stor-2.10.3.1_el8.6-1.x86_64.rpm") / "ps3stor-2.10.3.1_el8.6-1.x86_64.rpm"
-        assert guess_os_key_from_path(path, tmp_path) == "el8-x86_64"
+        assert guess_os_key_from_path(path, tmp_path) == "el8.6-x86_64"
 
     def test_kylin_carries_v_prefix_like_host_side(self, tmp_path: Path) -> None:
         """``osinfo.os_key("kylin", "V10", "x86_64")`` → ``kylinv10-x86_64``：目录里的键必须一字不差。"""
@@ -125,7 +127,8 @@ class TestBuildImportRows:
         rows = build_import_rows(tmp_path, module="ps3stor")
         assert [row.module for row in rows] == ["ps3stor"]
 
-    def test_duplicate_os_key_keeps_one_and_notes_the_rest(self, tmp_path: Path) -> None:
+    def test_different_minor_versions_do_not_collide(self, tmp_path: Path) -> None:
+        """el8.4 / el8.6 / el8.7 是三个内核 ABI：os_key 各带次版本，不得互吞。"""
         _touch(
             tmp_path,
             "Redhat8/rpms/ps3stor-2.10.3.1_el8.4-1.x86_64.rpm",
@@ -133,11 +136,9 @@ class TestBuildImportRows:
             "Redhat8/rpms/ps3stor-2.10.3.1_el8.7-1.x86_64.rpm",
         )
         rows = build_import_rows(tmp_path)
-        kept = [row for row in rows if row.keep]
-        dropped = [row for row in rows if not row.keep]
-        assert [row.package_file.name for row in kept] == ["ps3stor-2.10.3.1_el8.7-1.x86_64.rpm"]
-        assert len(dropped) == 2
-        assert all("同 模块+OS 键+版本" in row.note for row in dropped)
+        assert [row.os_key for row in rows] == ["el8.4-x86_64", "el8.6-x86_64", "el8.7-x86_64"]
+        assert all(row.keep for row in rows)
+        assert all(row.note == "" for row in rows)
 
     def test_generic_package_beats_kernel_specific_one(self, tmp_path: Path) -> None:
         _touch(
@@ -147,7 +148,12 @@ class TestBuildImportRows:
         )
         rows = build_import_rows(tmp_path)
         kept = [row.package_file.name for row in rows if row.keep]
+        dropped = [row for row in rows if not row.keep]
         assert kept == ["ps3stor-2.10.3.1_an8.9-1.x86_64.rpm"]
+        assert [row.package_file.name for row in dropped] == [
+            "ps3stor-2.10.3.1_an8.9_4.19.91-1.x86_64.rpm"
+        ]
+        assert "同 模块+OS 键+版本" in dropped[0].note
 
     def test_different_modules_or_os_keys_do_not_collide(self, tmp_path: Path) -> None:
         _touch(

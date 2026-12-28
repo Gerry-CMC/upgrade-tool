@@ -47,7 +47,7 @@ def test_probe_reads_os_identity_and_os_key() -> None:
     executor = _FakeExecutor(_rhel_responses())
     probe = probe_host(executor, host_id="srv-001", modules=("ps3stor",), timeout=60)
     assert (probe.os_id, probe.os_version, probe.arch) == ("rhel", "8.8", "x86_64")
-    assert probe.os_key == "el8-x86_64"
+    assert probe.os_key == "el8.8-x86_64"
     assert probe.pkg_manager == "rpm"
     assert probe.kernel.startswith("4.18.0")
 

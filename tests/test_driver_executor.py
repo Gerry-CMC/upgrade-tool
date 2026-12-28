@@ -503,14 +503,24 @@ def test_reboot_is_not_attempted_when_host_is_up_to_date(wired, monkeypatch) -> 
     assert job.tasks[0].result == RESULT_UP_TO_DATE
 
 
-def test_verify_mismatch_message_carries_install_output_last_line(wired) -> None:
-    """现场根因（kernel ABI 不符）藏在 rpm 输出末行 —— 必须抬进失败原因。"""
+def test_verify_mismatch_message_carries_kernel_rejection_line(wired) -> None:
+    """现场根因（kernel ABI 不符）夹在 rpm 进度条中间 —— 必须抬进失败原因。
+
+    真实输出（``srv-004__linkdata_ps3stor.log``）里内核自检两行在中段，末行是
+    ``ps3stor-2.10.0.10_el9_20241028-1  ####``，只看末行等于把根因藏起来。
+    """
     settings, layout = wired
     _FakeRemoteExecutor.responses = {
         "rpm -Uvh": (
             0,
+            "Verifying...                          ########################################\n"
+            "准备中...                          ########################################\n"
+            "正在升级/安装...\n"
+            "ps3stor-2.10.0.10_el9_20241028-1      ########################################\n"
             "the kernel of the system is 5.14.0-162.6.1.el9_1.x86_64\n"
-            "the rpm can only install in the kernel 5.14.0-522.el9.x86_64\n",
+            "the rpm can only install in the kernel 5.14.0-522.el9.x86_64\n"
+            "正在清理/删除...\n"
+            "ps3stor-2.10.0.10_el9_20241028-1      ########################################\n",
         ),
         "modinfo": (0, "2.8.3.10\n"),
     }
@@ -518,6 +528,16 @@ def test_verify_mismatch_message_carries_install_output_last_line(wired) -> None
     task = job.tasks[0]
     assert task.code is DriverCode.VERIFY_VERSION_MISMATCH
     assert "5.14.0-522.el9.x86_64" in task.message
+    assert "5.14.0-162.6.1.el9_1.x86_64" in task.message  # 主机内核也一并给出
+    assert "正在清理/删除" not in task.message  # 进度条不被当成根因
+
+
+def test_failure_hint_falls_back_to_last_non_empty_line() -> None:
+    from firmware_manager.drivers.executor import _failure_hint
+
+    assert _failure_hint("") == ""
+    assert _failure_hint("正在安装\n未知错误 X:\n\n") == "未知错误 X:"
+    assert _failure_hint("正在安装\n最后一行\n") == "最后一行"
 
 
 def test_progress_events_cover_stages_and_finish_done(wired, monkeypatch) -> None:

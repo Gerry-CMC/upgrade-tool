@@ -157,6 +157,25 @@ class DriverRepository:
         ordered = sorted(matches, key=cmp_to_key(_cmp))
         return ordered[-1]
 
+    def os_keys(self, *, vendor: str, module: str) -> tuple[str, ...]:
+        """某驱动（``vendor`` + ``module``）在仓库里出现过的 ``os_key``（排序）。
+
+        只给「缺包」提示用：主机按次版本算出来的 OS 键（如 ``el9.1-x86_64``）在仓库里没有时，
+        说明仓库里「有的」是哪些键，省得现场猜是仓库路径写错还是确实没这个内核的包。
+        """
+        vendor_key = (vendor or "").strip().lower()
+        module_key = (module or "").strip().lower()
+        return tuple(
+            sorted(
+                {
+                    candidate.manifest.os_key
+                    for candidate in self.load_all()
+                    if candidate.manifest.vendor_key == vendor_key
+                    and candidate.manifest.module == module_key
+                }
+            )
+        )
+
     def vendors(self) -> tuple[str, ...]:
         """仓库里出现过的厂商键（小写，去重排序）。"""
         return tuple(sorted({c.manifest.vendor_key for c in self.load_all()}))

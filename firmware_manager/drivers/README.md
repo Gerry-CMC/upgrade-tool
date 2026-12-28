@@ -36,15 +36,26 @@ drivers/                          ← 仓库根（界面「驱动仓库」输入
 
 | 目标机 `/etc/os-release` | `arch` | `os_key` |
 | --- | --- | --- |
-| `ID=rhel` `VERSION_ID=8.6`（centos / rocky / almalinux / ol 同族） | `x86_64` | `el8-x86_64` |
+| `ID=rhel` `VERSION_ID=9.1`（centos / rocky / almalinux / ol 同族） | `x86_64` | `el9.1-x86_64` |
+| `ID=rhel` `VERSION_ID=8.6` | `x86_64` | `el8.6-x86_64` |
+| `ID=centos` `VERSION_ID=9`（CentOS Stream，只报主版本） | `x86_64` | `el9-x86_64` |
 | `ID=ubuntu` `VERSION_ID=22.04` | `x86_64` | `ubuntu22.04-x86_64` |
 | `ID=debian` `VERSION_ID=12` | `aarch64` | `debian12-aarch64` |
 | `ID=kylin` `VERSION_ID=V10` | `x86_64` | `kylinv10-x86_64` |
 
-规则：RedHat 家族统一成 `el`、只取主版本；Ubuntu / Debian 取完整 `VERSION_ID`；
+规则：RedHat 家族统一成 `el`、取**完整** `VERSION_ID`；Ubuntu / Debian 同样取完整版本；
 其它发行版用原始 `ID`（小写）+ 主版本段；拿不到 `ID` → 空串 → 判 `OS_UNSUPPORTED`
 （不猜）。`os_key` 必须以 `-<arch>` 结尾，`driver.yaml` 的 `arch` 字段要与之一致，
 否则清单校验不过。
+
+> **为什么 el 族要带次版本（`el9.1` 而不是 `el9`）**：内核模块的 ABI 跟内核小版本绑死 ——
+> 厂商同一个驱动版本会按 `el9.0` … `el9.5` 各出一个包（包名就叫
+> `ps3stor-2.10.3.1_el9.1-1.x86_64.rpm`），每个包里的 rpm 脚本会自检当前内核
+> （`the rpm can only install in the kernel 5.14.0-522.el9.x86_64`），不匹配就**装了个空壳**
+> （rc 仍为 0），表现为「安装后模块版本没变」。所以 OS 键必须精确到次版本，
+> 且**不回退**到主版本：主版本键（`el9-x86_64`）只留给只报主版本的系统（如 CentOS Stream）
+> 或厂商的泛化包（`…_el9_20241028…rpm`）。缺键就是 `PACKAGE_NOT_FOUND`，
+> 说明列会写清主机内核和仓库里该驱动现有的 OS 键。
 
 ## 3. `driver.yaml` 模板
 
@@ -215,7 +226,8 @@ fwmanager driver upload \
 | 文件名里出现 | 产出 |
 | --- | --- |
 | `el8` / `rhel8` / `centos8` / `rocky8` / `alma8` | `el8-<arch>` |
-| `el9` | `el9-<arch>` |
+| `el8.6` / `rhel_8.6` / `el9.1` | `el8.6-<arch>` / `el9.1-<arch>`（次版本只吃 1~2 位数字） |
+| `el9` / `el9_20241028`（主版本后直接是 `_`，无点数字） | `el9-<arch>` |
 | `ubuntu22.04` | `ubuntu22.04-<arch>` |
 | `debian12` / `+deb12` | `debian12-<arch>` |
 | `ky10` / `kylinv10` | `kylinv10-<arch>` |

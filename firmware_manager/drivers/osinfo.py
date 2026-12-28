@@ -6,7 +6,11 @@
 
 规则：
 
-* RedHat 家族（rhel / centos / rocky / almalinux / ol）统一成 ``el``，只取主版本 → ``el8-x86_64``；
+* RedHat 家族（rhel / centos / rocky / almalinux / ol）统一成 ``el``，取**完整**
+  ``VERSION_ID`` → ``el9.1-x86_64``（内核模块按次版本分 ABI：厂商的 ``el9.1`` 包只为
+  RHEL 9.1 的内核 ``5.14.0-162.6.1.el9_1`` 编；只写到 ``el9`` 会让 9.x 各次版本互抢同一个包，
+  装上去 rpm 自检拒绝、表现为「安装后版本不符」。CentOS Stream 的 VERSION_ID 只有 ``9``
+  → ``el9-x86_64``，正好对上厂商的通用 ``el9`` 包）；
 * Ubuntu / Debian 取完整 ``VERSION_ID`` → ``ubuntu22.04-x86_64``；
 * 其它发行版用原始 ``ID``（小写）+ 主版本 → ``kylinv10-x86_64`` / ``deepin23-aarch64``；
 * 拿不到 ``ID`` 时返回空串（调用方据此判 ``OS_UNSUPPORTED``，**不猜**）。
@@ -32,8 +36,10 @@ _FAMILY: Final[dict[str, str]] = {
     "culinux": "culinux",
 }
 
-#: 这些族把**完整** VERSION_ID 写进目录名（``ubuntu22.04``）；其余只取主版本段（``el8``）。
-_FULL_VERSION_FAMILIES: Final[frozenset[str]] = frozenset({"ubuntu", "debian"})
+#: 这些族把**完整** VERSION_ID 写进目录名（``ubuntu22.04`` / ``el9.1``）；
+#: 其余只取主版本段（``kylin`` → ``kylinv10``）。``el`` 必须算完整版本：
+#: 内核模块 ABI 按次版本分家（见模块 docstring）。
+_FULL_VERSION_FAMILIES: Final[frozenset[str]] = frozenset({"ubuntu", "debian", "el"})
 
 
 def parse_os_release(text: str) -> tuple[str, str]:

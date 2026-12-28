@@ -28,7 +28,7 @@ def _add_package(
     root: Path,
     *,
     vendor: str = "linkdata",
-    os_key: str = "el8-x86_64",
+    os_key: str = "el8.8-x86_64",
     version: str = "2.0.0.105",
     fmt: str = "rpm",
     module: str = "ps3stor",
@@ -229,7 +229,7 @@ def test_probe_hosts_returns_probe_and_none_on_connect_failure(
     probes = service.probe_hosts([_host("srv-001")], modules=("ps3stor",), settings=Settings())
     probe = probes["srv-001"]
     assert probe is not None
-    assert probe.os_key == "el8-x86_64"
+    assert probe.os_key == "el8.8-x86_64"
     assert probe.version_of("ps3stor") == "2.0.0.90"
 
     _FakeSSH.ok = False

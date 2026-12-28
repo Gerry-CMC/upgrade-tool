@@ -61,7 +61,7 @@ def _probe(host_id: str = "srv-001", installed: str = "2.0.0.90") -> HostProbe:
     return HostProbe(
         host_id=host_id,
         os_id="rhel",
-        os_version="8.8",
+        os_version="8",  # 主版本 → os_key el8-x86_64（次版本规则见 test_driver_osinfo）
         arch="x86_64",
         kernel="4.18.0",
         pkg_manager="rpm",
