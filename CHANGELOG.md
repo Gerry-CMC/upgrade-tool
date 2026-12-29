@@ -12,6 +12,78 @@
   → 明文残留扫描（`python packaging/scan_delivery_strings.py dist_nuitka/FirmwareManager_v<版本>`）
   → 产出压缩包（`python packaging/zip_delivery.py`）。
 
+## 未发布（Unreleased）
+
+### 新增
+
+- **PCIe Switch 升级前的强制确认（GUI 对话框 + CLI 门禁）**：Switch 固件里带拓扑配置，
+  刷错型号或版本会把 PCIe 拓扑恢复为出厂默认（lane 拆分 / 端口配置改变，刷回旧版本也不一定
+  立刻恢复）。所以只要计划里有 `device_type=switch` 的 UPGRADE 条目，真实刷写前必须先过这道门
+  （预演 / 干跑不碰硬件，不弹）：
+  * 判定与文案收进纯函数模块 `firmware_manager/core/switch_guard.py`
+    （`switch_upgrade_entries` / `switch_entry_line` / `switch_warning_line`）；Switch 身份按
+    计划条目 → 清单 `device_type=switch` 判定，清单缺失时按 `controller_alias` 以 `psw`
+    开头保守兜底；
+  * GUI：新增 `gui/switch_confirm.py`（`SwitchFlashConfirmDialog` + `confirm_real_flash`），
+    接在「执行方式」选真实刷写之后、原「二次确认」之前 —— 逐台列出
+    `主机 · BDF · pswN · 组件 当前版本 → 目标版本（型号 · 固件包 id）`，勾选
+    「我已逐台核对……并已知晓：刷错固件会把 PCIe 拓扑恢复默认」才启用「确认继续刷写」，
+    默认按钮是「取消」（回车 / Esc 都不会刷写）；原「二次确认」文案不变，两道都要过。
+    生成计划时另在日志里提示一行「⚠ 本计划将刷写 N 台 PCIe Switch……」；
+  * CLI：`upgrade` 新增 `--accept-switch-risk`；计划含 Switch 时 **`--yes` 不再能跳过这道确认**
+    （单独给 `--yes` 直接报错并点名要补的开关），交互模式打印同一份逐台清单后 `click.confirm`；
+  * 回归：`tests/test_switch_guard.py`（10 例）/ `tests/test_gui_switch_confirm.py`（9 例）/
+    `tests/test_gui_upgrade_switch_gate.py`（2 例，走真 `MainWindow._on_upgrade`）/
+    `tests/test_cli_switch_risk_gate.py`（5 例）。
+
+### 修复
+
+- **PCIe Switch 升级后 BDF 重新枚举不再误判「设备丢失」**：Switch 固件含 PCIe 拓扑配置，
+  刷写成功后 PCIe 可能重新枚举，卡仍在、版本已升，但 `pci_address` 从 `0000:23:00.0`
+  变成新地址（现场 srv-010 升级后 lspci 上出现 `30:00.0` / `31:00.0`）。旧逻辑按老 BDF
+  查 lspci 判存在性 → `DEVICE_LOST`（CRITICAL），升级后版本校验根本没机会跑；即便过了这一步，
+  升级后重发现按 `device_id`（BDF 派生）/ BDF / 序列号也全落空（部分物料序列号是共用的出厂值
+  `P020100110000000`）。
+  * `Ps3SwitchAdapter.relocate_after_flash`：按**逻辑索引** `pswN`（`controller_index_raw`，
+    仅作执行期命令定位）重读 `ps3cli /pswN show pcieswinfo`，用卡自己报的新 BDF 重建快照
+    （`device_id` 随之重新派生），序列号不符 / 编号消失 / BDF 未变一律 `None`（fail-closed）；
+  * `TaskRunner._probe_presence`：老 BDF 不可见时先试重定位，成功则把快照换成新 BDF 继续
+    验证；没有该能力的 Adapter 行为一字不变（仍走 rescan → `DEVICE_LOST`）；
+  * 留痕：`PRESENCE_PROBE_RESULT` 事件写明「设备重新枚举：BDF 老 → 新（按逻辑索引 psw0
+    认定为同一张卡）」；终态丢失文案补一句「若为 PCIe Switch，可能刷后重新枚举，请重新扫描核对」；
+  * 回归：`tests/test_switch_relocate_after_flash.py`（13 例）。
+  * 仅影响 `Ps3SwitchAdapter`（其它品类没有 `relocate_after_flash`，行为逐字不变）。
+  * 范围：只影响升级后验证链路；设备台账 / `device_id` 不迁移（下一次重扫自然收敛）。
+- **PCIe Switch 发现改用真机命令（`ps3cli /pswN show pcieswinfo` + `show mfginfo`）**：
+  srv-010（Stars C82 PSW 63104，`ps3cli 3.9.0.4`）扫描时报
+  「Adapter 未认出设备 / 不排入刷写（UNSUPPORTED）」。根因是旧实现发
+  `ps3cli /psw0 show all` —— 这套 CLI 里 `show all` / 裸 `show` 都不存在，
+  返回 **rc=1 + 整页命令帮助**（stdout 非空），结果被当成"没有可用的 Switch 输出"，
+  退到 lspci 只读兜底。现在：
+  * 枚举改发 `/pswN show pcieswinfo`（真机 rc=0 的唯一只读命令；越界编号 rc=1 →
+    首个失败即停），再补一条 `/pswN show mfginfo` 取序列号（表格 `|Serial Number |…|`）；
+  * `discover()` 产出完整身份：`pci_address` / `serial` / `vendor=Stars` /
+    `model=PSW63104` / `firmware_version`（`FW Version = x.y.z.w`）/ `health`
+    （`Status = Success` → OPTIMAL）/ `pci_vendor_id=1eb6` / `pci_device_id=6011`；
+  * `map_health` 认得 `Status = Success|Failure`；
+  * 两份入库清单（3.9.0.4 / 3.9.0.5）的 `version.regex` 同步改为
+    `FW\s+Version\s*=\s*([0-9]+(?:\.[0-9]+)*)`（原来沿用 RAID 的 `FW Package` 默认值），
+    并重建 `MANIFESTS.sha256`。
+  回归：`tests/test_switch_ps3cli_real_commands.py`（7 例，夹具取自真机回显）、
+  `tests/test_controller_index_alias_dynamic.py` 的 Switch 段。
+
+- **固件仓库目录不存在时，自动建目录（启动 + 上传）**：工作区里没有 `firmware/`（该目录
+  不进 git，打包版里也是空目录）时，点「上传固件」原本只弹「固件仓库目录不存在」就返回 ——
+  上传本身就是这个目录的唯一生产者。现在：
+  * 规则收进 `firmware_manager.paths.require_firmware_root()`（一个函数决定「提示什么 +
+    建不建目录」，主控与向导共用）；回归：`tests/test_require_firmware_root.py`（5 例）；
+  * 启动即 `_require_firmware_dir(create=True, warn=False)`（`mkdir -p`，建不出来只记
+    日志、不弹窗）→ 首屏就绪行就是「固件仓库 ✓」；
+  * `MainWindow._require_firmware_dir(create=True)` 走 `mkdir(parents=True)` 后再入库
+    （上传固件 / 上传升级工具 / 新固件入库三处写路径）；只读入口（检查固件仓库 /
+    查看产品型号与固件 / 生成计划）仍只报不存在、不落盘。
+  回归：`tests/test_gui_firmware_dir_autocreate.py`（4 例）。
+
 ## [1.0.0] - 2026-12-22
 
 首个对外交付版本（版本号从 0.1.0 提到 1.0.0：对外发版的接口与配置格式视为稳定承诺）。
