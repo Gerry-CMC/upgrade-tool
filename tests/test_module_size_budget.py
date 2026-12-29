@@ -47,7 +47,7 @@ _FILE_BUDGET: dict[str, int] = {
     "firmware_manager/catalog.py": 1624,
     "firmware_manager/constants.py": 1121,
     "firmware_manager/core/discovery/engine.py": 1453,
-    "firmware_manager/core/executor/runner.py": 4486,
+    "firmware_manager/core/executor/runner.py": 4536,
     "firmware_manager/core/planner/planner.py": 1102,
     "firmware_manager/core/preflight/checks.py": 1634,
     "firmware_manager/database/repository.py": 1272,

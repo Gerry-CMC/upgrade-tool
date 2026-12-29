@@ -465,6 +465,9 @@ class TaskRunner:
         self._executor: RemoteExecutor | None = None
         self._adapter: DeviceAdapter | None = None
         self._live_device: Device | None = None
+        #: 刷后重定位前的老 BDF —— 只有 Switch 刷后重新枚举（_relocated_after_flash）会置位。
+        #: ``None`` = 没发生重定位；留痕事件与丢失提示都以它为准（其它形态恒为 None）。
+        self._relocated_from: str | None = None
         self._manifest: FirmwareManifest | None = None
         #: 本 Task **每个组件各自锁定**的 Manifest，按执行顺序（CPLD → 固件）。
         #: 单组件路径长度为 1；组件同升为 2。见 :meth:`_resolve_component_manifests`。
@@ -2008,8 +2011,17 @@ class TaskRunner:
                 task, to_state=TaskFsmState.DEVICE_PRESENCE_PROBE, message="探测设备是否在总线上"
             )
         present = self._probe_presence()
+        live = self._live_device or self._device
+        if self._relocated_from is not None:
+            task = self._emit(
+                task,
+                TaskEventName.PRESENCE_PROBE_RESULT,
+                message=(
+                    f"设备重新枚举：BDF {self._relocated_from} → {live.pci_address or '—'}"
+                    f"（按逻辑索引 {live.controller_index_raw or '—'} 认定为同一张卡，继续校验版本）"
+                ),
+            )
         if present:
-            live = self._live_device or self._device
             # 结论必须带**证据**：只说"设备仍在"回答不了"还在的是不是原来那张卡"。
             # ``lspci -nnD`` 只认 BDF 与 PCI ID，读不到固件版本 —— 它在这里的作用
             # 是"卡还在、总线地址没漂"，版本达没达标由下一步的厂商工具回读判定
@@ -2051,6 +2063,11 @@ class TaskRunner:
             message=(
                 f"设备在 {self._settings.timeout.device_lost_probe_window}s 重探测窗口内"
                 "始终不可见，确认丢失（CRITICAL，须人工介入）"
+                + (
+                    "；若为 PCIe Switch，可能刷后重新枚举且逻辑索引/序列号已变，请重新扫描核对 BDF"
+                    if self._device.device_type is DeviceType.SWITCH
+                    else ""
+                )
             ),
             error_code=ErrorCode.DEVICE_LOST,
         )
@@ -4196,9 +4213,19 @@ class TaskRunner:
         if adapter is None:
             return True  # 无 Adapter 时不得凭空判设备丢失（宁可继续验证，由 Verify 定论）
         try:
-            return bool(adapter.probe_pci_presence(live))
+            if adapter.probe_pci_presence(live):
+                return True
+            relocated = _relocated_after_flash(adapter, live)
         except Exception:
             return False
+        if relocated is None:
+            return False
+        # 记的是"真的走过重定位"这条事实，不是拿 live/plan 的 BDF 差值去猜：非 Switch
+        # 品类靠 serial 兜底重匹配时也会出现两个 BDF 不同，用差值判会把「重新枚举」
+        # 事件误打到 RAID/HBA 上。
+        self._relocated_from = live.pci_address
+        self._live_device = relocated
+        return True
 
     def _rescan_until_visible(self, task: UpgradeTask) -> bool:
         """超时窗内周期触发 PCI rescan 并重探测（§14 关键约束 7）。
@@ -4475,6 +4502,29 @@ def _match_live_device(planned: Device, live_devices: list[Device]) -> Device | 
         pci_address=planned.pci_address,
         serial=planned.serial,
     )
+
+
+def _relocated_after_flash(adapter: DeviceAdapter, planned: Device) -> Device | None:
+    """刷写后重枚举重定位：老 BDF 在总线上消失了，但卡还在（PCIe Switch 刷完会重新枚举）。
+
+    现场 2026-12-29 srv-010：Switch 固件升完 BDF 由 ``0000:23:00.0`` 变成新地址，
+    ``lspci`` 上老 BDF 查不到 → 旧逻辑判 ``DEVICE_LOST``（CRITICAL），版本校验根本没跑。
+
+    能力由 Adapter 声明（``relocate_after_flash``）：只有"BDF 可变"的品类才实现它，
+    其余 Adapter 没有这个方法 → 返回 ``None``，存在性判据一字不改（fail-closed）。
+
+    返回的快照只换了 **BDF 与随之派生的 ``device_id``**（§8：``device_id`` 由
+    BDF → serial → board_id 派生，BDF 变了名字必然要变）。写回 ``self._live_device``
+    后，升级后重发现（:func:`_match_live_device`）按**新 BDF** 精确命中 —— 不能靠
+    序列号，它可能是多颗物料共用的出厂值 ``P020100110000000``。
+    """
+    locate = getattr(adapter, "relocate_after_flash", None)
+    if not callable(locate):
+        return None
+    moved = locate(planned)
+    if moved is None or moved.pci_address == planned.pci_address:
+        return None
+    return moved
 
 
 def _coerce_rollback_path(value: object) -> RollbackPath:
