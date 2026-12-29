@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import re
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -751,6 +752,7 @@ def test_nuitka_launcher_falls_back_to_cmd_without_a_compiler(
     assert module.build_launcher(tmp_path, module._app_name(), None) is None
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason=".rc 图标路径只在 Windows（MSVC rc.exe）上成立")
 def test_nuitka_launcher_icon_path_survives_rc_escaping() -> None:
     """`.rc` 里的图标路径必须写成两个反斜杠。
 
@@ -860,7 +862,9 @@ def test_layer_delivery_creates_the_empty_firmware_dir(tmp_path: Path) -> None:
 
     app_dir = module.layer_delivery("FirmwareManager_v9.9.9", final, ())
 
-    assert (app_dir / "firmware").is_dir(), "交付目录缺空的 firmware/ 目录：首屏就绪行会报「固件仓库 ✗」"
+    assert (app_dir / "firmware").is_dir(), (
+        "交付目录缺空的 firmware/ 目录：首屏就绪行会报「固件仓库 ✗」"
+    )
     assert not any((app_dir / "firmware").iterdir())
 
 
@@ -1036,9 +1040,7 @@ def test_signing_is_skipped_when_no_certificate_is_configured(
     assert "未签名（跳过）" in capsys.readouterr().out
 
 
-def test_signing_config_reads_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_signing_config_reads_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_build_nuitka()
     pfx = tmp_path / "cert.pfx"
     pfx.write_bytes(b"pfx")

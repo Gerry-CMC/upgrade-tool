@@ -38,6 +38,17 @@
 
 ### 修复
 
+- **Linux 上同一型号被拆成两个包目录（大小写敏感文件系统）**：Windows / macOS 上
+  `x100` 与 `X100` 是同一个目录，Linux 上是两个 —— 已入库的 `raid/acme/x100` 再按
+  `X100` 发一次，「换镜像」会悄悄变成「新增第二个包」并丢掉人工校准过的 `identity`
+  （2026-12-29 Linux 实测：`test_publish_replaces_image_in_place_and_keeps_tuned_identity` 失败）。
+  修法：`firmware_manager/firmware_repo/publisher.py::_reuse_existing_case` ——
+  `<type>/<vendor>` 下已有同名（忽略大小写）目录时沿用现有拼写；新包仍按本次输入大小写建目录。
+- **`click` 依赖下限 8.1 → 8.2**：`CliRunner` 8.2 起才把 stdout / stderr 分开；8.1 下
+  `result.stdout` 会混入 `--format json` 写往 stderr 的摘要行，6 条 CLI 测试在 apt 版
+  click 8.1.8 上假失败。真实 CLI 行为不受影响。
+- 测试：`test_packaging.py::test_nuitka_launcher_icon_path_survives_rc_escaping` 只在
+  Windows 成立（MSVC `rc.exe` 的 `\` 转义），加 `skipif(sys.platform != "win32")`。
 - **`show termlog` 的整段输出不再灌进界面日志窗口（只落盘）**：备份阶段的配置变更日志
   （RAID `ps3cli /cN show termlog type=config` / Switch `ps3cli /pswN show termlog`）一次几百到
   上千行，整段回放进 GUI 日志页会把「刷到哪一步、为什么失败」那一屏冲掉（2026-12-29 现场反馈）。

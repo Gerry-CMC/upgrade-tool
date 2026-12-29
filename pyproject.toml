@@ -18,7 +18,7 @@ authors = [{ name = "FirmwareManager Team" }]
 # 只有开发者才用的东西（pytest / ruff / pyinstaller）才属于 optional。
 dependencies = [
     "pydantic>=2.6,<3.0",          # 全部数据模型 / Manifest Schema fail-fast 校验（§10.2）
-    "click>=8.1",                  # CLI（§21）
+    "click>=8.2",                  # CLI（§21）；CliRunner 8.2+ 才分 stdout/stderr（测试与 --format json 依赖）
     "PyYAML>=6.0",                 # Inventory / plan.yaml / settings.yaml（§7、§11.2）
     "paramiko>=3.4",               # SSH / SFTP Agentless 通道（§5）
     "SQLAlchemy>=2.0,<3.0",        # ORM + SQLite WAL（§23）

@@ -178,6 +178,28 @@ def _slug(text: str) -> str:
     return cleaned.strip("-") or "unknown"
 
 
+def _reuse_existing_case(base: Path, name: str) -> str:
+    """在 ``base`` 下按**大小写不敏感**找同名目录，命中就沿用现有拼写。
+
+    目录名在不同机器上归档时大小写可能不同（``x100`` / ``X100``，真实产品目录里就有
+    ``C82-PSW-63104`` 这种大写型号）。Windows / macOS 的大小写不敏感文件系统会把两种
+    拼写当同一个目录，Linux 上却是**两个** —— 同一型号会在仓库里被拆成两个包目录：
+    "换镜像"悄悄变成"新增一个包"，人工校准过的 ``identity`` 也丢了，而索引里两份
+    同名包还会互相打架（2026-12-29 Linux 实测）。
+    只在目录确实存在时生效：新包仍按本次输入的大小写建目录。
+    """
+    if not name or not base.is_dir():
+        return name
+    lowered = name.lower()
+    try:
+        for child in sorted(base.iterdir()):
+            if child.is_dir() and child.name.lower() == lowered:
+                return child.name
+    except OSError:
+        return name
+    return name
+
+
 def _resolve_target_base(
     *,
     root: Path,
@@ -245,7 +267,7 @@ def publish(
 
     warnings: list[str] = []
     vendor_key = _slug(draft.vendor).lower()
-    model_key = _slug(draft.model)
+    model_key = _reuse_existing_case(root / device_type / vendor_key, _slug(draft.model))
     version_key = _slug(draft.version)
     base_dir = _resolve_target_base(
         root=root,

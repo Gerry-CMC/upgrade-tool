@@ -198,6 +198,9 @@ def test_publish_replaces_image_in_place_and_keeps_tuned_identity(tmp_path: Path
     manifest = yaml.safe_load(result.manifest_path.read_text(encoding="utf-8"))
     # 已存在的 manifest 里 identity 是人工填的 1abc/00e6，不应被模板的空 PCI 覆盖
     assert manifest["identity"]["pci"][0] == {"vendor": "1abc", "device": "00e6"}
+    # 必须落回**已存在**的那个包目录（仓库里建的是小写 x100，草稿写的是 X100）：
+    # Linux 大小写敏感，不复用现有拼写就会在旁边再建一个 X100/ 目录（同一型号两个包）。
+    assert result.manifest_path.parent.parent.name == "x100"
     assert manifest["firmware"]["file"] == "x100-1.0.0-new.bin"
 
 
