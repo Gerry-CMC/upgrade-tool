@@ -144,6 +144,36 @@ def remote_device_lock_path(lock_root: str, host_id: str, device_id: str) -> str
     return f"{root}/{host_key}/{device_key}.lock"
 
 
+#: 固件仓库根不存在时的统一提示（主控界面与向导共用这一句）。
+FIRMWARE_ROOT_MISSING_HINT: Final[str] = (
+    "固件仓库目录不存在：工具没找到 firmware/ 目录（含 MANIFESTS.sha256 的那个）"
+)
+
+
+def require_firmware_root(
+    root: Path | None, *, create: bool = False
+) -> tuple[Path | None, str | None, bool]:
+    """校验（或顺手创建）固件仓库根 —— 返回 ``(根, 提示文本, 是否算错误)``。
+
+    提示文本 ``None`` 表示目录本来就在、不用说话。``create=True`` 只给**写路径**
+    （上传固件 / 上传升级工具 / 新固件入库）用：``firmware/`` 不进 git，打包版里也是
+    空目录，工作区里常常压根没有它 —— 而上传本身就是这个目录的唯一生产者，
+    拦在门口等于“要建它，得先有它”。建不出来（权限 / 盘符不存在 / 路径被同名文件
+    占住）回带 ⚠ 的错误提示，报警方式（弹窗还是只记日志）交给调用方决定。
+    """
+    if root is None:
+        return None, FIRMWARE_ROOT_MISSING_HINT, True
+    if root.is_dir():
+        return root, None, False
+    if not create:
+        return None, FIRMWARE_ROOT_MISSING_HINT, True
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return None, f"⚠ 固件仓库目录不存在且无法自动创建：{root}（{exc}）", True
+    return root, f"固件仓库目录不存在，已自动创建：{root}", False
+
+
 #: 工作区目录名。
 #:
 #: 工作区**永远与配置目录平级**，不放进 `config/` 里 —— `config/` 装的是随工具分发的配置
