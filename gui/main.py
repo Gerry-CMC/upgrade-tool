@@ -485,6 +485,7 @@ class MainWindow(RefreshMixin, RenderPolicyMixin, BuildMixin, WizardMixin, QMain
             f"工作区（自动识别）：配置={self.settings_edit.text()}　"
             f"主机清单={self.inventory_edit.text()}　固件仓库={self.firmware_edit.text()}"
         )
+        self._require_firmware_dir(create=True, warn=False)  # 启动就建出 firmware/，首屏即 ✓
         self._reload_catalog(first_run=True)
         # 日志页的"查看"下拉：至少要有"（本次运行 · 实时）"这一项，
         # 否则用户看到的是空下拉，会以为日志功能坏了。
@@ -1308,9 +1309,11 @@ class MainWindow(RefreshMixin, RenderPolicyMixin, BuildMixin, WizardMixin, QMain
         host_ids = {host.id for host in hosts}
         # **一次查询 + 内存分组**：逐主机 `devices_of` 在几十台清单上是几十次往返，
         # 估算/计划/容量预检三条路径各跑一遍；同一张表一次取回按 host_id 分桶。
+        # 取 `current_devices`（与 `devices_of` 同过滤口径）而不是 `all_devices`：
+        # 台账残留行（无 BDF 旧行 / 换 BDF 后的旧 BDF 行）会被算进台数，预检与计划对不上。
         try:
             rows_by_host: dict[str, list[dict]] = {}
-            for item in ctx.repo.all_devices():
+            for item in ctx.repo.current_devices():
                 if item.host_id in host_ids:
                     rows_by_host.setdefault(item.host_id, []).append(_device_row(item))
         except Exception:  # noqa: BLE001 - 只读统计失败不该中断预检
@@ -2817,6 +2820,10 @@ class MainWindow(RefreshMixin, RenderPolicyMixin, BuildMixin, WizardMixin, QMain
             f"  覆盖率={ratio:.2%}（阈值 {ctx.settings.plan.min_match_ratio:.0%}）"
             f"{'' if coverage_ok else '  ⚠ 低于阈值：请检查仓库是否放错或身份字段缺失'}"
         )
+        from firmware_manager.core.switch_guard import switch_warning_line
+
+        if switch_note := switch_warning_line(document, self._manifests()):
+            self._log(f"  {switch_note}")
         self._set_status("计划已生成")
         self._exec_set_step(2)  # ③ 制定计划（计划已落盘）
         self._refresh_dashboard()
@@ -3048,16 +3055,10 @@ class MainWindow(RefreshMixin, RenderPolicyMixin, BuildMixin, WizardMixin, QMain
         is_dry = choice == QMessageBox.StandardButton.No
 
         if not is_dry:
-            confirm = QMessageBox.warning(
-                self,
-                "二次确认",
-                f"即将真实刷写 {summary.upgrade_planned} 台设备。\n\n"
-                f"{risk_note}"
-                "刷写进行中无法中断（仅能在设备之间取消）。是否继续？",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if confirm != QMessageBox.StandardButton.Yes:
+            from gui.switch_confirm import confirm_real_flash
+
+            manifests = self._manifests()
+            if not confirm_real_flash(self, self._plan_document, summary, risk_note, manifests):
                 return
 
         hosts = self._enabled_hosts(ctx)
@@ -3702,14 +3703,13 @@ class MainWindow(RefreshMixin, RenderPolicyMixin, BuildMixin, WizardMixin, QMain
     # 升级配置：三步里的日常动作（界面在 _build_step_* 里搭）
     # ================================================================== #
 
-    def _require_firmware_dir(self) -> Path | None:
-        """固件仓库根目录（不存在就提示并回 ``None``）。"""
-        root = as_path(self.firmware_edit.text())
-        if root is None or not root.is_dir():
-            self._warn(
-                "固件仓库目录不存在：工具没找到 firmware/ 目录（含 MANIFESTS.sha256 的那个）"
-            )
-            return None
+    def _require_firmware_dir(self, *, create: bool = False, warn: bool = True) -> Path | None:
+        """固件仓库根（不在就提示并回 ``None``；写路径 ``create=True`` 先建出来）。"""
+        from firmware_manager.paths import require_firmware_root as _root_of
+
+        root, notice, error = _root_of(as_path(self.firmware_edit.text()), create=create)
+        if notice:
+            (self._warn if error and warn else self._log)(notice)
         return root
 
     def _firmware_form(

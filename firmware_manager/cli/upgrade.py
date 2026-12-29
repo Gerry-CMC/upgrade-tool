@@ -206,6 +206,41 @@ def _echo_unplanned_reasons(document, plan_path: Path | None) -> None:
         click.echo(f"  逐条明细见计划文件：{plan_path}")
 
 
+def _switch_risk_gate(document, manifests, *, assume_yes: bool, accept_switch_risk: bool) -> None:
+    """PCIe Switch 的**强制**确认：``--yes`` 不能替操作员点头，必须显式 ``--accept-switch-risk``。
+
+    为什么单列一个开关：Switch 固件里带拓扑配置，刷错型号/版本会把 PCIe 拓扑恢复
+    出厂默认（lane 拆分 / 端口配置改变）—— 属于"一次误操作就要现场重配链路"的后果。
+    脚本里写死的 ``--yes`` 一旦被沿用就等于永久关掉这道门，所以承担这份风险要用
+    另一个更"响"的开关显式表态；``--yes`` 单独出现时**直接报错**（不静默放行）。
+    """
+    from ..core.switch_guard import (
+        SWITCH_TOPOLOGY_WARNING,
+        switch_entry_line,
+        switch_upgrade_entries,
+    )
+
+    entries = switch_upgrade_entries(document, manifests)
+    if not entries:
+        return
+    click.echo(f"⚠ 本次计划包含 {len(entries)} 台 PCIe Switch —— {SWITCH_TOPOLOGY_WARNING}")
+    for entry in entries:
+        click.echo(f"  · {switch_entry_line(entry, manifests)}")
+    if accept_switch_risk:
+        click.echo("  已按 --accept-switch-risk 显式承担上述风险，继续执行。")
+        return
+    if assume_yes:
+        raise click.ClickException(
+            "--yes 不会跳过 PCIe Switch 的强制确认：请逐台核对上面列出的型号与版本，"
+            "确认无误后追加 --accept-switch-risk（或去掉 --yes 走交互确认）"
+        )
+    click.confirm(
+        "请逐台核对上面列出的「型号 / 当前版本 → 目标版本 / 固件包」；"
+        "确认刷写 PCIe Switch（刷错会把 PCIe 拓扑恢复默认）？",
+        abort=True,
+    )
+
+
 def _capacity_gate(
     ctx, *, document, target_hosts: list, repo, manifests: list, assume_yes: bool
 ) -> None:
@@ -304,6 +339,13 @@ def _capacity_gate(
 )
 @click.option("--yes", is_flag=True, help="跳过执行前的一次性确认（含高风险设备的整体确认）")
 @click.option(
+    "--accept-switch-risk",
+    "accept_switch_risk",
+    is_flag=True,
+    help="显式承担 PCIe Switch 刷写风险（刷错固件会把 PCIe 拓扑恢复默认）；"
+    "计划含 Switch 时 --yes 不够，必须给这个开关",
+)
+@click.option(
     "--reboot/--no-reboot",
     "reboot_after",
     default=False,
@@ -336,6 +378,7 @@ def upgrade(
     reason: str | None,
     confirm_reboot: tuple[str, ...],
     yes: bool,
+    accept_switch_risk: bool,
     reboot_after: bool,
     keep_going: bool,
     output_format: str,
@@ -455,6 +498,12 @@ def upgrade(
 
     # 执行前的批量能力预检（对齐界面第 ④ 步）：硬性问题必须显式确认才继续。
     if not dry_run:
+        _switch_risk_gate(
+            document,
+            manifests,
+            assume_yes=yes,
+            accept_switch_risk=accept_switch_risk,
+        )
         _capacity_gate(
             ctx,
             document=document,

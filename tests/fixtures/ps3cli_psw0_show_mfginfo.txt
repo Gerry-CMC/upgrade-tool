@@ -1,0 +1,22 @@
+# cmd: ps3cli /psw0 show mfginfo
+# exit_code: 0
+CLI Version      = 3.9.0.4 Dec 01 2026 02:19:33
+Operating System = Linux 5.14.0-570.12.1.el9_6.x86_64
+System Time      = 2026-12-28 15:42:08
+PCIe Switch 0 (0000:23:00.0):
+----------------------------
+    Status      = Success
+    Description = None
+    MfgInfo Configuration:
+    ---------------------
+        +-------------------------------+
+        |PSW_Prop      |Value           |
+        +--------------+----------------+
+        |Part Number   |P0201001        |
+        |Serial Number |P020100110000000|
+        |Mfg Date      |00/00/00        |
+        |Rework Date   |00/00/00        |
+        |Revision      |1.0             |
+        |WWN           |5E4B633200000000|
+        +-------------------------------+
+        

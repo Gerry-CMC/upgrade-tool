@@ -102,10 +102,14 @@ def _drop_superseded_serial_rows(rows: list[DeviceRow]) -> list[DeviceRow]:
 
     **只影响"当前设备"这一视图**：行本身与其历史 Task 原样保留（``all_devices`` 不经此过滤，
     报告 / 编排按 ``device_id`` 回查历史 Task 设备不受影响）。真正挪插槽的卡（两行都带 BDF、
-    不同 BDF）不在剔除之列。
+    不同 BDF）不在这里剔除 —— 那类"同控制器换 BDF"的残留由
+    :func:`_drop_relocated_bdf_rows` 收口。
+
+    "同 Serial"按 ``(host_id, serial)`` 判：工厂默认 SN 会在多台交换机间共用，
+    按全局 Serial 分组会误伤别的主机。
     """
     anchored = {
-        (row.serial or "").strip()
+        (row.host_id, (row.serial or "").strip())
         for row in rows
         if (row.pci_address or "").strip() and (row.serial or "").strip()
     }
@@ -114,8 +118,61 @@ def _drop_superseded_serial_rows(rows: list[DeviceRow]) -> list[DeviceRow]:
     return [
         row
         for row in rows
-        if (row.pci_address or "").strip() or (row.serial or "").strip() not in anchored
+        if (row.pci_address or "").strip()
+        or (row.host_id, (row.serial or "").strip()) not in anchored
     ]
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """``discovered_at`` 归一成带 UTC 时区的 datetime（SQLite 读回来是 naive，按 UTC 解释）。"""
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _drop_relocated_bdf_rows(rows: list[DeviceRow]) -> list[DeviceRow]:
+    """剔除"同一控制器换 BDF"后残留的旧 BDF 行（只影响当前设备视图）。
+
+    PCIe Switch 升级成功、固件重枚举把 BDF 从 ``0000:23:00.0`` 挪到 ``0000:2f:00.0``：
+    ``upsert_devices`` 按 ``(host_id, pci_address)`` 匹配 → 新 BDF 新建一行，旧 BDF 行留下；
+    写侧 :meth:`Repository._retire_superseded_serial_rows` 会回收它，**但被历史 Task 引用
+    的旧行删不掉**（外键护栏）。只要 :meth:`Repository.devices_of` 继续把旧行读出来，规划器
+    就会把同一张卡当成"同卡多控制器"合并，主条目取字典序更小的旧 BDF 行 → 执行期一致性
+    校验 ``STALE_PLAN``（"身份不符：pci_address 计划=旧 实测=新"）。
+
+    判据：同主机 + 同非空 ``serial`` + 同非空 ``controller_index_raw``（控制器别名；真多
+    控制器卡别名不同：c0/c1、psw0/psw1）+ 不同 ``pci_address``。组内只留 ``discovered_at``
+    最新的那一行；时间戳缺失或并列时**整组不动**（宁可判不出来，也不误藏当前设备）。
+    """
+    groups: dict[tuple[str, str, str], list[DeviceRow]] = {}
+    for row in rows:
+        serial = (row.serial or "").strip()
+        alias = (row.controller_index_raw or "").strip()
+        if serial and alias and (row.pci_address or "").strip():
+            groups.setdefault((row.host_id, serial, alias), []).append(row)
+    hidden: set[str] = set()
+    for members in groups.values():
+        if len({(m.pci_address or "").strip() for m in members}) < 2:
+            continue
+        pairs: list[tuple[datetime, DeviceRow]] = []
+        for member in members:
+            stamp = _as_utc(member.discovered_at)
+            if stamp is None:
+                pairs = []
+                break
+            pairs.append((stamp, member))
+        if not pairs or len({stamp for stamp, _ in pairs}) != len(pairs):
+            continue
+        newest = max(pairs, key=lambda pair: pair[0])[1]
+        hidden.update(m.device_id for _, m in pairs if m.device_id != newest.device_id)
+    if not hidden:
+        return list(rows)
+    return [row for row in rows if row.device_id not in hidden]
+
+
+def _visible_devices(rows: list[DeviceRow]) -> list[DeviceRow]:
+    """台账行 → "当前设备"行（两重残留过滤，:meth:`Repository.devices_of` 同口径）。"""
+    return _drop_relocated_bdf_rows(_drop_superseded_serial_rows(rows))
 
 
 class Repository:
@@ -296,8 +353,12 @@ class Repository:
 
         **只回收精确对应"锚点从 serial 升到 BDF"的行**：新设备必须同时带 ``pci`` 与
         ``serial``；旧行必须同主机、同 Serial、``pci_address`` 为空、且 ``device_id`` 与新行
-        不同。真正挪了插槽的卡（两行都带 BDF）不在回收之列。**被历史 Task 引用的行不删**
-        （与 :meth:`clear_devices` 同一外键护栏）。
+        不同。**同控制器换了 BDF**（PCIe Switch 升级重枚举，例如 0000:23:00.0 → 0000:2f:00.0）
+        的旧 BDF 行也在这里回收：同主机 + 同 Serial + 同非空 ``controller_index_raw``
+        （真多控制器卡别名不同 c0/c1、psw0/psw1）+ 不同 ``pci_address`` + 同 ``device_type``。
+        无别名（或别名不同）的两行带 BDF 仍是"另一个插槽/另一个控制器"，交给上层判
+        STALE_PLAN。**被历史 Task 引用的行不删**（与 :meth:`clear_devices` 同一外键护栏，
+        删不掉的旧 BDF 残留由 :func:`_drop_relocated_bdf_rows` 在读侧隐藏）。
 
         ``prefetched`` 是 :meth:`upsert_devices` **批量预取**的"同主机同 Serial"行
         （一次查询问全，判定口径逐字不变）；``None`` 时回落到"自己查一遍"的老路径，
@@ -319,8 +380,20 @@ class Repository:
             )
         else:
             stale = [row for row in prefetched if row.device_id != device.device_id]
-        # 只针对"旧形态"（无 BDF）的行；两行都带 BDF 的是不同插槽，交给上层判 STALE_PLAN。
-        candidates = [row for row in stale if not (row.pci_address or "").strip()]
+        # 旧形态（无 BDF）的行一律回收；两行都带 BDF 时只认"同控制器别名换了 BDF"这一种。
+        alias = (device.controller_index_raw or "").strip()
+        device_type = getattr(device.device_type, "value", device.device_type)
+        candidates = [
+            row
+            for row in stale
+            if not (row.pci_address or "").strip()
+            or (
+                alias
+                and (row.controller_index_raw or "").strip() == alias
+                and _norm(row.pci_address) != _norm(pci)
+                and row.device_type == device_type
+            )
+        ]
         if not candidates:
             return
         referenced = set(
@@ -337,9 +410,10 @@ class Repository:
     def devices_of(self, host_id: str) -> list[Device]:
         """某主机**当前**的设备台账（供生成计划 / 分发范围 / 计划视图取数）。
 
-        会剔除"已被带 BDF 的同 Serial 行取代"的无 BDF 旧行（见
-        :func:`_drop_superseded_serial_rows`）：写侧回收删不掉被历史 Task 引用的这类
-        残留行，而它们一旦继续被当作独立设备读出，计划会把同一张物理卡当成两台、刷两次。
+        读的是"当前设备视图"（见 :func:`_visible_devices`），剔除两类被历史 Task 引用
+        而删不掉的残留行：无 BDF 的旧形态行、以及同控制器换 BDF 后的旧 BDF 行
+        （PCIe Switch 升级重枚举）。不清掉它们，计划会把同一张物理卡当成两台 / 取到
+        旧 BDF，执行期一致性校验报 ``STALE_PLAN``。
         """
         with self._read_session() as session:
             rows = (
@@ -351,9 +425,22 @@ class Repository:
                 .scalars()
                 .all()
             )
-            return [_device_from_row(row) for row in _drop_superseded_serial_rows(rows)]
+            return [_device_from_row(row) for row in _visible_devices(list(rows))]
+
+    def current_devices(self) -> list[Device]:
+        """所有主机的**当前**设备视图（与 :meth:`devices_of` 同一过滤口径，一次查询）。
+
+        供 GUI 预检 / 估算这类跨主机一次取回的路径使用 —— 直接读 :meth:`all_devices`
+        会把残留行也算进台数，与最终计划的台数对不上。
+        """
+        with self._read_session() as session:
+            rows = session.execute(
+                select(DeviceRow).order_by(DeviceRow.host_id, DeviceRow.device_id)
+            ).scalars()
+            return [_device_from_row(row) for row in _visible_devices(list(rows))]
 
     def all_devices(self) -> list[Device]:
+        """台账**全量**行（含历史残留，供报告 / 编排按 device_id 回查历史设备）。"""
         with self._read_session() as session:
             rows = session.execute(
                 select(DeviceRow).order_by(DeviceRow.host_id, DeviceRow.device_id)

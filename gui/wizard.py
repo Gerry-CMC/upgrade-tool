@@ -318,7 +318,7 @@ class WizardMixin:
         from firmware_manager.firmware_repo import FirmwareDraft, describe_packages, publish
         from firmware_manager.tool_library import list_tools, tool_library_dir
 
-        root = self._require_firmware_dir()
+        root = self._require_firmware_dir(create=True)
         if root is None:
             return
         catalog = self._catalog
@@ -1587,7 +1587,7 @@ class WizardMixin:
         V1.6 起"传送"不再弹对话框，工具库的管理入口就从那里挪到了主路径上 ——
         否则用户会发现"工具要上传"这件事在界面上没有任何落点。
         """
-        root = self._require_firmware_dir()
+        root = self._require_firmware_dir(create=True)
         if root is None:
             return
         from firmware_manager.tool_library import tool_library_dir
@@ -1887,7 +1887,7 @@ class WizardMixin:
 
     def _wizard_firmware(self) -> None:
         """第 2 步：新固件入库 —— 拷镜像 + 写 manifest + 刷新索引 + 体检。"""
-        root = self._require_firmware_dir()
+        root = self._require_firmware_dir(create=True)
         if root is None:
             return
         draft = self._firmware_form(root)

@@ -1,0 +1,40 @@
+# cmd: ps3cli /psw0 show pcieswinfo
+# exit_code: 0
+CLI Version      = 3.9.0.4 Dec 01 2026 02:19:33
+Operating System = Linux 5.14.0-570.12.1.el9_6.x86_64
+System Time      = 2026-12-28 15:42:08
+PCIe Switch 0 (0000:23:00.0):
+----------------------------
+    Status      = Success
+    Description = None
+    Vendor Name   = Stars
+    Product Name  = Stars PSW63104
+    Platform Name = Stars PSW63104 RDK
+    PCIe Switch Property:
+    --------------------
+        Switch ID                         = 0
+        Chip Temperature (Degree Celsius) = 37
+        Chip Type                         = (96+8)lanes
+        Chip ID                           = 0
+        Vendor ID                         = 0x1eb6
+        Device ID                         = 0x6011
+        SubVendor ID                      = 0x1eb6
+        SubDevice ID                      = 0x6011
+        FW Version                        = 3.8.0.4
+        Build Date                        = Aug 06 2026 02:55:13
+        Bootloader Version                = 10301
+        Revision Level                    = 0000
+    Group And Port Info:
+    -------------------
+        +---------------------------------------------------+
+        |Group Number |Port Number |Max Width |Max Speed    |
+        +-------------+------------+----------+-------------+
+        |0x0          |0x0         |X16       |GEN5 32.0GT/s|
+        |0x1          |0x10        |X16       |GEN5 32.0GT/s|
+        |0x2          |0x20        |X16       |GEN5 32.0GT/s|
+        |0x3          |0x30        |X8        |GEN5 32.0GT/s|
+        |0x4          |0x40        |X16       |GEN5 32.0GT/s|
+        |0x5          |0x50        |X16       |GEN5 32.0GT/s|
+        |0x6          |0x60        |X16       |GEN5 32.0GT/s|
+        +---------------------------------------------------+
+        

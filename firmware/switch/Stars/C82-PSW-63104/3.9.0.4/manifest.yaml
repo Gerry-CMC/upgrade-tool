@@ -1,0 +1,48 @@
+# 固件清单（由 FirmwareManager 入库向导生成）
+#
+# ⚠️ 生成后请人工核对两件事：
+#   1) identity.pci —— 目标机 lspci -nn 实测的 [厂商ID:设备ID]
+#   2) version.regex —— 厂商工具输出里版本号的真实格式
+#
+# 改完本文件后必须刷新索引（向导已自动完成）：
+#   python scripts/build_manifest_index.py firmware
+#
+# 已核对（2026-12-28，srv-010 真机 ps3cli 3.9.0.4）：
+#   - ps3cli /pswN show pcieswinfo 输出 `FW Version = 3.8.0.4`（无 FW Package 行）
+#
+manifest_version: 1
+id: stars-C82PSW63104-3.9.0.4
+vendor: stars
+device_type: switch
+adapter: Ps3SwitchAdapter
+identity:
+  pci:
+  - vendor: 1eb6
+    device: '6011'
+    subvendor: 1eb6
+    subdevice: '6011'
+  models:
+  - C82 PSW 63104
+  controller_modes:
+  - RAID
+  product_hints: []
+target_version: 3.9.0.4
+version:
+  field: FW Version
+  regex: FW\s+Version\s*=\s*([0-9]+(?:\.[0-9]+)*)
+  boot_block_policy: ignore
+firmware:
+  file: swfwpkg3.9.0.4.bin
+  sha256: 3cf8725a8431fbd1c308c8ca1618cd47134ce9ae1944afd0ccaba085d3c37d0a
+upgrade:
+  tool: ps3cli
+  min_tool_version: 1.0.0
+  params:
+    slot_key: pci_address
+verify:
+  expected_version: 3.9.0.4
+rollback:
+  supported: false
+  rollback_class: C
+reboot_required: false
+risk_level: high

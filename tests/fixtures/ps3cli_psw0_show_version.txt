@@ -1,0 +1,35 @@
+# cmd: ps3cli /psw0 show version
+# exit_code: 0
+CLI Version      = 3.9.0.4 Dec 01 2026 02:19:33
+Operating System = Linux 5.14.0-570.12.1.el9_6.x86_64
+System Time      = 2026-12-28 15:42:08
+PCIe Switch 0 (0000:23:00.0):
+----------------------------
+    Status      = Success
+    Description = None
+    Hardware Information:
+    --------------------
+        Vendor ID   = Stars
+        Product ID  = Stars PSW63104
+        Platform ID = Stars PSW63104 RDK
+        Location ID = 0
+    Firmware Information:
+    --------------------
+        Active UBoot    = Uboot Copy 0, ver 00.01.03.01
+        Uboot Copy 0:
+        ------------
+            Version = 00.01.03.01
+            Build   = 2025-09-24 09:52:51
+        Uboot Copy 1:
+        ------------
+            Version = 00.01.03.01
+            Build   = 2025-09-24 09:52:51
+        Active Firmware = Firmware Copy 0, ver 3.8.0.4
+        Firmware Copy 0:
+        ---------------
+            Version = 03.08.00.04
+            Build   = 2026-08-06 02:55:16
+        Firmware Copy 1:
+        ---------------
+            Version = 03.08.00.04
+            Build   = 2026-08-06 02:55:16

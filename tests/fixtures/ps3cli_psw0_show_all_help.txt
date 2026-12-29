@@ -1,0 +1,52 @@
+# cmd: ps3cli /psw0 show all
+# exit_code: 1
+
+     Storage Management Command Line Tool 3.9.0.4 Dec 01 2026 02:19:33
+
+
+help - lists all the commands with their usage. E.g. ps3cli help
+<command> help - gives details about a particular command. E.g. ps3cli add help
+
+List of commands:
+
+Commands    Description
+-------------------------------------------------------------------
+add         Adds/creates a new element to controller like VD, Spare..etc
+delete      Deletes an element like VD, Spare
+show        Displays information about an element
+set         Set a particular value to a property 
+get         Get a particular value to a property 
+compare     Compares particular value to a property
+start       Start background operation
+abort       Abort background operation
+pause       Pause background operation
+resume      Resume background operation
+download    Downloads file to given device
+expand      Expands size of given drive
+insert      Inserts a new drive for missing
+reset       Resets the controller phy
+/cx         Controller specific commands
+/ex         Enclosure specific commands
+/sx         Slot/PD specific commands
+/vx         Virtual drive specific commands
+/dx         Drive group specific commands
+/fall       Foreign configuration specific commands
+/px         Phy specific commands
+/lnx        Lane specific commands
+/bbu        Battery backup unit commands
+/expx       Expander specific commands
+/pswx       PCIe Switch specific commands
+/swx        PCIe Switch cascade specific commands
+Other aliases : freespace, sysinfo
+
+Use a combination of commands to filter the output of help further.
+E.g. 'ps3cli cx show help' displays all the show operations on cx.
+Use verbose for detailed description E.g. 'ps3cli add verbose help'
+Use 'page[=x]' as the last option in all the commands to set the page break.
+X=lines per page. E.g. 'ps3cli help page=10'
+Use J as the last option to print the command output in JSON format
+Command options must be entered in the same order as displayed in the help of 
+the respective commands.
+Use 'logfile' or 'logfile=a' to save logs of executed commands.
+if file name is not specified it logs to ps3SAS.log else to user given file
+
