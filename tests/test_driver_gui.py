@@ -63,13 +63,29 @@ progress = {{}}
 if page is not None:
     ptbl = page.driver_progress_table
     pheaders = [ptbl.horizontalHeaderItem(c).text() for c in range(ptbl.columnCount())]
+    board = page.board
     page._reset_progress_board("尚未执行")
+    page._on_phase(0)
     page._on_roster([
-        {{"host_id": "srv-001", "vendor": "linkdata", "module": "ps3stor"}},
-        {{"host_id": "srv-001", "vendor": "broadcom", "module": "mpt3sas"}},
+        {{"host_id": "srv-001", "vendor": "linkdata", "module": "ps3stor",
+          "installed_version": "", "target_version": "1.2.3"}},
+        {{"host_id": "srv-001", "vendor": "broadcom", "module": "mpt3sas",
+          "installed_version": "43.0", "target_version": "43.0"}},
+        {{"host_id": "srv-002", "vendor": "linkdata", "module": "ps3stor",
+          "installed_version": "1.2.3", "target_version": "1.2.3"}},
     ])
     roster_rows = [ptbl.item(0, c).text() for c in range(ptbl.columnCount())]
     roster_label = page.driver_progress_label.text()
+    roster_chart = [board.chart._success, board.chart._skipped, board.chart._in_progress,
+                    board.chart._failed]
+    roster_stepper = list(board.stepper._states)
+    page._on_phase(3)
+    phase_mid = list(board.stepper._states)
+    page._on_log({{"time": "10:00:01", "host_id": "srv-001", "stage": "安装（包管理器）",
+                   "text": "rpm -Uvh ps3stor.rpm\\nInstalled: ps3stor-1.2.3"}})
+    command_text = board.command_list.item(0).text()
+    board.command_list.setCurrentRow(0)
+    command_detail = board.command_detail.toPlainText()
     page._on_stage({{"host_id": "srv-001", "vendor": "linkdata", "module": "ps3stor",
                      "stage": "校验模块版本", "state": "RUNNING", "percent": 80, "message": ""}})
     mid_row = [ptbl.item(0, c).text() for c in range(ptbl.columnCount())]
@@ -78,14 +94,40 @@ if page is not None:
                      "stage": "完成", "state": "DONE", "percent": 100, "message": ""}})
     page._on_stage({{"host_id": "srv-001", "vendor": "broadcom", "module": "mpt3sas",
                      "stage": "失败", "state": "FAILED", "percent": 100, "message": "boom"}})
+    page._on_stage({{"host_id": "srv-002", "vendor": "linkdata", "module": "ps3stor",
+                     "stage": "跳过", "state": "SKIPPED", "percent": 100, "message": ""}})
+    final_row0 = [ptbl.item(0, c).text() for c in range(ptbl.columnCount())]
+    final_row1 = [ptbl.item(1, c).text() for c in range(ptbl.columnCount())]
+    final_row2 = [ptbl.item(2, c).text() for c in range(ptbl.columnCount())]
+    final_chart = [board.chart._success, board.chart._skipped, board.chart._in_progress,
+                   board.chart._failed]
+    final_total = board.chart._total_label
+    events = [board.event_list.item(i).text() for i in range(board.event_list.count())]
+    page._on_phase(4)
+    board.finish()
+    board.apply_results([
+        ["srv-001", "linkdata", "ps3stor", "el9-x86_64", "1.2.3", "1.2.3", "INSTALL",
+         "INSTALLED（已安装）", "ok"],
+    ])
     progress = {{
         "headers": pheaders,
         "roster_rows": roster_rows,
         "roster_label": roster_label,
+        "roster_chart": roster_chart,
+        "roster_stepper": roster_stepper,
+        "phase_mid": phase_mid,
+        "final_stepper": list(board.stepper._states),
+        "command_text": command_text,
+        "command_detail": command_detail,
         "mid_row": mid_row,
         "mid_label": mid_label,
-        "row0": [ptbl.item(0, c).text() for c in range(ptbl.columnCount())],
-        "row1": [ptbl.item(1, c).text() for c in range(ptbl.columnCount())],
+        "row0": final_row0,
+        "row1": final_row1,
+        "row2": final_row2,
+        "row0_after": [ptbl.item(0, c).text() for c in range(ptbl.columnCount())],
+        "chart": final_chart,
+        "total_label": final_total,
+        "events": events,
         "bar": page.driver_progress_bar.value(),
         "label": page.driver_progress_label.text(),
     }}
@@ -308,6 +350,8 @@ print({_MARK!r} + json.dumps({{
 def test_driver_tab_has_matrix_selector(driver_ui: dict) -> None:
     options = driver_ui["matrix_options"]
     assert options[0] == "（仓库全量 latest）"
+
+
 def test_driver_upload_dialog_loads_vendor_folder() -> None:
     """「选择文件夹…」把两棵厂商发布树（PS3 rpms/ 与天鹰 X86_64/Linux/）一次读进表格。"""
     script = f"""
@@ -366,29 +410,94 @@ print({_MARK!r} + json.dumps({{
 
 
 def test_driver_progress_board_exists_with_expected_headers(driver_ui: dict) -> None:
-    """进度看板（仿「任务执行」页）：6 列 —— 主机/厂商/模块/阶段/状态/进度。"""
-    assert driver_ui["progress"]["headers"] == ["主机", "厂商", "模块", "阶段", "状态", "进度"]
+    """任务执行看板（仿固件「任务执行」页）：8 列 —— 主机/厂商/模块/当前/目标/阶段/状态/进度。"""
+    assert driver_ui["progress"]["headers"] == [
+        "主机",
+        "厂商",
+        "模块",
+        "当前版本",
+        "目标版本",
+        "阶段",
+        "状态",
+        "进度",
+    ]
 
 
 def test_driver_progress_board_roster_lays_out_waiting_rows(driver_ui: dict) -> None:
     prog = driver_ui["progress"]
-    assert prog["roster_rows"] == ["srv-001", "linkdata", "ps3stor", "等待中", "等待", "0%"]
-    assert prog["roster_label"] == "排队中：共 2 条任务"
+    assert prog["roster_rows"] == [
+        "srv-001",
+        "linkdata",
+        "ps3stor",
+        "-",
+        "1.2.3",
+        "等待中",
+        "等待",
+        "0%",
+    ]
+    assert prog["roster_label"] == "排队中：共 3 条任务"
+    # 等待件都算「进行中」（环总数 = 全部条目）；还没开始 → 成功/跳过/失败都是 0。
+    assert prog["roster_chart"] == [0, 0, 3, 0]
 
 
 def test_driver_progress_board_updates_stage_then_summarises(driver_ui: dict) -> None:
     prog = driver_ui["progress"]
-    assert prog["mid_row"] == ["srv-001", "linkdata", "ps3stor", "校验模块版本", "进行中", "80%"]
-    assert prog["mid_label"] == "完成 0 · 失败 0 · 跳过 0 · 进行中 1 · 等待 1（共 2）"
-    assert prog["row0"][3:] == ["完成", "完成", "100%"]
-    assert prog["row1"][3:] == ["失败", "失败", "100%"]
+    assert prog["mid_row"] == [
+        "srv-001",
+        "linkdata",
+        "ps3stor",
+        "-",
+        "1.2.3",
+        "校验模块版本",
+        "进行中",
+        "80%",
+    ]
+    assert prog["mid_label"] == "完成 0 · 失败 0 · 跳过 0 · 进行中 1 · 等待 2（共 3）"
+    assert prog["row0"][5:] == ["完成", "完成", "100%"]
+    assert prog["row1"][5:] == ["失败", "失败", "100%"]
+    assert prog["row2"][5:] == ["跳过", "跳过", "100%"]
     assert prog["bar"] == 100
-    assert prog["label"] == "完成 1 · 失败 1 · 跳过 0 · 进行中 0 · 等待 0（共 2）"
+    assert prog["label"] == "完成 1 · 失败 1 · 跳过 1 · 进行中 0 · 等待 0（共 3）"
+
+
+def test_driver_progress_board_chart_has_skip_segment(driver_ui: dict) -> None:
+    """环形图四段：成功 / 跳过 / 进行中 / 失败 —— 跳过不被算进成功或进行中。"""
+    prog = driver_ui["progress"]
+    assert prog["chart"] == [1, 1, 0, 1]
+    assert prog["total_label"] == "3"
+
+
+def test_driver_progress_board_stepper_follows_phases(driver_ui: dict) -> None:
+    """步骤条：读取仓库 → 扫描主机 → 制定计划 → 安装驱动 → 生成报告。"""
+    prog = driver_ui["progress"]
+    assert prog["roster_stepper"] == ["current", "pending", "pending", "pending", "pending"]
+    assert prog["phase_mid"] == ["done", "done", "done", "current", "pending"]
+    assert prog["final_stepper"] == ["done", "done", "done", "done", "done"]
+
+
+def test_driver_progress_board_event_and_command_feeds(driver_ui: dict) -> None:
+    """事件流：状态概览（按最近推进倒序）+ 命令与输出（选中项看完整输出）。"""
+    prog = driver_ui["progress"]
+    assert prog["events"][0] == "srv-002  linkdata/ps3stor  跳过 · 跳过 100%"
+    assert prog["events"][1] == "srv-001  broadcom/mpt3sas  失败 · 失败 100%"
+    assert prog["events"][2] == "srv-001  linkdata/ps3stor  完成 · 完成 100%"
+    assert prog["command_text"] == "10:00:01  srv-001  安装（包管理器）  rpm -Uvh ps3stor.rpm"
+    assert "Installed: ps3stor-1.2.3" in prog["command_detail"]
+
+
+def test_driver_progress_board_apply_results_backfills_versions(driver_ui: dict) -> None:
+    """安装结果回填：当前版本 / 目标版本 由结果行补上（不再是 roster 时的短横线）。"""
+    row = driver_ui["progress"]["row0_after"]
+    assert row[3] == "1.2.3"
+    assert row[4] == "1.2.3"
+    assert row[5:7] == ["完成", "完成"]
 
 
 def test_driver_worker_exposes_progress_signals() -> None:
-    """看板两条 Qt 信号：driver_roster（点名）+ driver_stage（逐段回调）。"""
+    """看板信号：driver_roster（点名）+ driver_stage（逐段回调）+ driver_phase + driver_log。"""
     from gui.driver_worker import DriverWorker
 
     assert hasattr(DriverWorker, "driver_roster")
     assert hasattr(DriverWorker, "driver_stage")
+    assert hasattr(DriverWorker, "driver_phase")
+    assert hasattr(DriverWorker, "driver_log")

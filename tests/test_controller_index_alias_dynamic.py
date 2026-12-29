@@ -520,21 +520,47 @@ def test_ib_verify_reads_version_from_productinfo_table() -> None:
 
 # ---------------------------------------------------------------------- #
 # 3. Switch：编号由卡自己回答（不是写死的 /psw0 + range(8)）
+#
+# ⚠️ 本段模拟**真机 ps3cli 3.9.0.4**（2026-12-28 srv-010 取证，见
+# ``tests/test_switch_ps3cli_real_commands.py``）：明细命令是 ``show pcieswinfo``
+# （+ ``show mfginfo`` 取序列号），``show all`` 在本版**不存在**（rc=1 + 帮助页）。
+# 模拟器故意对 ``show all`` 回 rc=1，命令模板若退回旧值，本段会立刻打红。
 # ---------------------------------------------------------------------- #
-def _switch_show_all(index: int) -> str:
-    """一台 Switch 的 ``/pswN show all`` 回显（含 PCI Address，身份可派生）。"""
+def _switch_pcieswinfo(index: int) -> str:
+    """一台 Switch 的 ``/pswN show pcieswinfo`` 回显（头部含 BDF，身份可派生）。"""
     return (
-        "PCIe Switch Information\n"
-        f"    Controller        = {index}\n"
-        f"    PCI Address       = 0000:{0x40 + index:02x}:00.0\n"
-        "    Product Name      = C82 PSW 62048\n"
-        f"    Serial Number     = PSWSN{index:04d}\n"
-        "    FW Version        = 1.2.3\n"
+        "CLI Version      = 3.9.0.4 Dec 01 2026 02:19:33\n"
+        f"PCIe Switch {index} (0000:{0x40 + index:02x}:00.0):\n"
+        "----------------------------\n"
+        "    Status      = Success\n"
+        "    Description = None\n"
+        "    Vendor Name   = Stars\n"
+        "    Product Name  = Stars PSW63104\n"
+        f"        Vendor ID                         = 0x1eb6\n"
+        f"        Device ID                         = 0x601{index}\n"
+        f"        SubVendor ID                      = 0x1eb6\n"
+        f"        SubDevice ID                      = 0x601{index}\n"
+        "        FW Version                        = 1.2.3\n"
+        "        Build Date                        = Aug 06 2026 02:55:13\n"
+    )
+
+
+def _switch_mfginfo(index: int) -> str:
+    """``/pswN show mfginfo``：序列号在表格里（不是 ``key = value`` 形态）。"""
+    return (
+        f"PCIe Switch {index} (0000:{0x40 + index:02x}:00.0):\n"
+        "    Status      = Success\n"
+        "    MfgInfo Configuration:\n"
+        "        +-------------------------------+\n"
+        "        |PSW_Prop      |Value           |\n"
+        "        +--------------+----------------+\n"
+        f"        |Serial Number |PSWSN{index:04d}        |\n"
+        "        +-------------------------------+\n"
     )
 
 
 class _SwitchExecutor:
-    """按"卡上实际有几台"回答 ``/pswN show all``：越界即失败（模拟工具行为）。"""
+    """按"卡上实际有几台"回答 ``/pswN show pcieswinfo`` / ``show mfginfo``：越界即 rc=1。"""
 
     def __init__(self, count: int) -> None:
         self.count = count
@@ -542,14 +568,25 @@ class _SwitchExecutor:
 
     def run(self, command: str, *, timeout: int | None = None) -> CommandResult:
         self.commands.append(command)
-        match = re.search(r"/psw(\d+)\s+show all", command)
+        match = re.search(r"/psw(\d+)\s+(show\s+\w+)$", command)
         if match is None:
             # 工具路径探测（test -x …）：回"没探到"，让命令原样下发。
             return CommandResult(command=command, return_code=1, stdout="", raw_stdout="")
-        index = int(match.group(1))
-        if index >= self.count:
-            return CommandResult(command=command, return_code=1, stdout="", raw_stdout="")
-        text = _switch_show_all(index)
+        index, sub = int(match.group(1)), match.group(2).strip()
+        if sub == "show pcieswinfo":
+            if index >= self.count:
+                return CommandResult(command=command, return_code=1, stdout="", raw_stdout="")
+            text = _switch_pcieswinfo(index)
+        elif sub == "show mfginfo":
+            if index >= self.count:
+                return CommandResult(command=command, return_code=1, stdout="", raw_stdout="")
+            text = _switch_mfginfo(index)
+        else:
+            # 本版 ps3cli 里 ``show all`` / ``show`` / ``show dualimage`` 都不存在 →
+            # rc=1 + 非空帮助页（真机行为，旧实现正是被这段帮助页骗成了"一台设备"）。
+            return CommandResult(
+                command=command, return_code=1, stdout="List of commands: show set get\n", raw_stdout=""
+            )
         return CommandResult(command=command, return_code=0, stdout=text, raw_stdout=text)
 
 
@@ -557,6 +594,11 @@ def _switch_adapter(count: int) -> tuple[Ps3SwitchAdapter, _SwitchExecutor]:
     executor = _SwitchExecutor(count)
     adapter = Ps3SwitchAdapter(ssh=None, sftp=None, executor=executor, settings=Settings())
     return adapter, executor
+
+
+def _switch_probes(commands: list[str]) -> list[str]:
+    """只数枚举命令（``show pcieswinfo``），不含 ``show mfginfo`` 与路径探测。"""
+    return [c for c in commands if "show pcieswinfo" in c]
 
 
 @pytest.mark.parametrize("count", [1, 2, 3])
@@ -577,7 +619,7 @@ def test_switch_discovery_stops_at_the_first_missing_index() -> None:
     """探测在第一个不存在的编号处停下（不做无谓的 16 次往返）。"""
     adapter, executor = _switch_adapter(2)
     adapter.discover()
-    probed = [c for c in executor.commands if "show all" in c]
+    probed = _switch_probes(executor.commands)
     assert len(probed) == 3, f"应探 0/1/2 三次（第 3 次失败即停），实际 {probed}"
 
 
@@ -586,14 +628,22 @@ def test_switch_discovery_does_not_emit_devices_without_identity() -> None:
 
     class _NoIdentity(_SwitchExecutor):
         def run(self, command: str, *, timeout: int | None = None) -> CommandResult:
-            match = re.search(r"/psw(\d+)\s+show all", command)
+            match = re.search(r"/psw(\d+)\s+(show\s+\w+)$", command)
             if match is None:
                 return super().run(command, timeout=timeout)
             self.commands.append(command)
             index = int(match.group(1))
             if index > 0:
                 return CommandResult(command=command, return_code=1, stdout="", raw_stdout="")
-            text = "PCIe Switch Information\n    FW Version = 1.2.3\n"  # 无 PCI Address / Serial
+            sub = match.group(2).strip()
+            if sub == "show pcieswinfo":
+                # 无 BDF、无序列号（头部的 PCIe Switch 0 不带括号 BDF）
+                text = "PCIe Switch 0:\n    Status      = Success\n    FW Version  = 1.2.3\n"
+            elif sub == "show mfginfo":
+                # mfginfo 也没有 Serial Number 行
+                text = "PCIe Switch 0:\n    Status      = Success\n"
+            else:
+                return CommandResult(command=command, return_code=1, stdout="", raw_stdout="")
             return CommandResult(command=command, return_code=0, stdout=text, raw_stdout=text)
 
     executor = _NoIdentity(1)
@@ -601,6 +651,32 @@ def test_switch_discovery_does_not_emit_devices_without_identity() -> None:
     found = adapter.discover()
     assert not found.is_success
     assert "身份" in found.message
+
+
+def test_switch_discovered_devices_carry_the_real_identity_fields() -> None:
+    """发现结果要能直接喂给 ``to_devices``：BDF / 序列号 / 型号 / 当前版本 / 健康。"""
+    from firmware_manager.constants import HealthStatus
+
+    adapter, _executor = _switch_adapter(2)
+    found = adapter.discover()
+    assert found.is_success, found.message
+    first = found.payload["devices"][0]
+    assert first["pci_address"] == "0000:40:00.0"
+    assert first["serial"] == "PSWSN0000"
+    assert first["model"] == "PSW63104"
+    assert first["vendor"] == "Stars"
+    assert first["firmware_version"] == "1.2.3"
+    assert first["health"] == HealthStatus.OPTIMAL.value
+    assert first["pci_vendor_id"] == "1eb6"
+    assert first["pci_device_id"] == "6010"
+
+    devices = _engine().to_devices(
+        [dict(item) for item in found.payload["devices"]],
+        adapter_name=adapter.name,
+        adapter=None,
+    )
+    assert [d.firmware_version for d in devices] == ["1.2.3", "1.2.3"]
+    assert [d.serial for d in devices] == ["PSWSN0000", "PSWSN0001"]
 
 
 def test_switch_resolve_prefix_matches_the_discovered_alias() -> None:
@@ -623,6 +699,8 @@ def test_switch_resolve_prefix_matches_the_discovered_alias() -> None:
     binding = adapter.controller_binding_of(devices[1].pci_address or "")
     assert binding is not None
     assert binding["controller_index"] == devices[1].controller_index_raw
+    assert binding["serial"] == "PSWSN0001"
+    assert binding["model"] == "PSW63104"
 
 
 def test_switch_snapshot_reset_clears_its_own_enumeration_cache() -> None:
@@ -633,11 +711,11 @@ def test_switch_snapshot_reset_clears_its_own_enumeration_cache() -> None:
     """
     adapter, executor = _switch_adapter(1)
     adapter.discover()
-    first = len([c for c in executor.commands if "show all" in c])
+    first = len(_switch_probes(executor.commands))
 
     adapter.reset_controller_snapshot()
     adapter.discover()
-    second = len([c for c in executor.commands if "show all" in c]) - first
+    second = len(_switch_probes(executor.commands)) - first
     assert second == 2, "枚举结果没有被清掉（reset 后应重新探测：1 次成功 + 1 次越界）"
 
 

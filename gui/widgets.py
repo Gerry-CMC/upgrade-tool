@@ -847,9 +847,10 @@ class WorkflowStepper(QWidget):
 
 
 class CircularProgressChart(QWidget):
-    """三色环形图（『任务执行』右侧『升级编排』面板）。
+    """环形进度图（『任务执行』右侧『升级编排』面板）。
 
-    按比例划分三段（绿 = 成功 / 蓝 = 进行中 / 红 = 失败），中央显示数字。
+    按比例划分三段（绿 = 成功 / 蓝 = 进行中 / 红 = 失败），中央显示数字；
+    可选第四段 ``skipped``（琥珀 = 跳过，默认 0 —— 驱动看板用它）。
     提供 :meth:`set_data` 与 :meth:`set_total_label`。
     """
 
@@ -858,6 +859,9 @@ class CircularProgressChart(QWidget):
         self._success = 0
         self._in_progress = 0
         self._failed = 0
+        # 第四段「跳过」：固件侧不传（默认 0 → 环仍是三段），驱动看板用它区分
+        # 「已是最新 / 阻断未装」—— 混进成功会骗人，混进进行中会看起来永远卡住。
+        self._skipped = 0
         self._total_label = "0"
         self.setMinimumSize(160, 160)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -866,12 +870,13 @@ class CircularProgressChart(QWidget):
     # ------------------------------------------------------------------ #
     # 对外接口
     # ------------------------------------------------------------------ #
-    def set_data(self, *, success: int, in_progress: int, failed: int) -> None:
-        """设置三段计数（负数按 0 处理）。"""
+    def set_data(self, *, success: int, in_progress: int, failed: int, skipped: int = 0) -> None:
+        """设置各段计数（负数按 0 处理）。``skipped`` 可选，默认 0 = 仍是三段。"""
         self._success = max(0, int(success))
         self._in_progress = max(0, int(in_progress))
         self._failed = max(0, int(failed))
-        self._total_label = str(self._success + self._in_progress + self._failed)
+        self._skipped = max(0, int(skipped))
+        self._total_label = str(self._success + self._in_progress + self._failed + self._skipped)
         self.update()
 
     def set_total_label(self, text: str) -> None:
@@ -898,7 +903,7 @@ class CircularProgressChart(QWidget):
 
         rect = QRectF(cx - outer_r, cy - outer_r, outer_r * 2, outer_r * 2)
 
-        total = self._success + self._in_progress + self._failed
+        total = self._success + self._in_progress + self._failed + self._skipped
         if total == 0:
             # 空态：灰色细环
             pen = QPen(QColor(COLORS["border_strong"]), ring_w)
@@ -909,6 +914,7 @@ class CircularProgressChart(QWidget):
             # 从 -90°（12 点钟方向）起画
             segments = [
                 (self._success, QColor(COLORS["success"])),
+                (self._skipped, QColor(COLORS["warn"])),
                 (self._in_progress, QColor(COLORS["primary"])),
                 (self._failed, QColor(COLORS["danger"])),
             ]

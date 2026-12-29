@@ -579,6 +579,7 @@ def test_progress_observer_exception_does_not_break_install(wired) -> None:
 
 
 def test_progress_terminal_event_is_skipped_for_up_to_date(wired) -> None:
+    """已是最新 → 终态阶段的文字是「跳过」而不是「完成」（阶段列不能与状态列自相矛盾）。"""
     settings, layout = wired
     events: list[dict] = []
     _run(
@@ -588,9 +589,41 @@ def test_progress_terminal_event_is_skipped_for_up_to_date(wired) -> None:
         layout,
         on_progress=events.append,
     )
-    assert [(e["stage"], e["percent"], e["state"]) for e in events] == [
-        ("完成", 100, "SKIPPED")
-    ]
+    assert [(e["stage"], e["percent"], e["state"]) for e in events] == [("跳过", 100, "SKIPPED")]
+
+
+def test_journal_observer_emits_command_lines_same_as_file(wired) -> None:
+    """命令流水观察点：每写一行 journal → 一条 ``{time,host_id,stage,text}``，与落盘文件同源。"""
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+    logs: list[dict] = []
+    _run([_entry()], {"srv-001": _host()}, settings, layout, on_log=logs.append)
+    assert logs
+    assert all(set(entry) == {"time", "host_id", "stage", "text"} for entry in logs)
+    assert all(entry["host_id"] == "srv-001" for entry in logs)
+    assert all(entry["text"].strip() for entry in logs)
+    stages = [entry["stage"] for entry in logs]
+    assert "上传" in stages
+    assert "安装" in stages
+    assert "校验" in stages
+    journal = (
+        layout.job_dir("DRV-20261223T040000-T-001") / "srv-001__linkdata_ps3stor.log"
+    ).read_text(encoding="utf-8")
+    for entry in logs:
+        first_line = entry["text"].splitlines()[0]
+        assert f"[{entry['time']}] srv-001 {entry['stage']} {first_line}" in journal
+
+
+def test_journal_observer_exception_does_not_break_install(wired) -> None:
+    """命令观察点抛异常同样只能吞掉 —— 看板坏掉不能让安装失败。"""
+    settings, layout = wired
+    _FakeRemoteExecutor.responses = {"modinfo": (0, "2.0.0.105\n")}
+
+    def boom(payload: dict) -> None:
+        raise RuntimeError("命令面板炸了")
+
+    job = _run([_entry()], {"srv-001": _host()}, settings, layout, on_log=boom)
+    assert job.tasks[0].result == RESULT_INSTALLED
 
 
 def test_reboot_skipped_is_explained_in_reboot_journal(wired, monkeypatch) -> None:

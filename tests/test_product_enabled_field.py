@@ -452,21 +452,23 @@ def test_cli_still_takes_enabled_products(products_path: Path) -> None:
 # 六、出厂表：16 行注释迁成字段之后必须仍然干净
 # ====================================================================== #
 def test_shipped_table_carries_the_disabled_rows_as_data() -> None:
-    """出厂 ``config/products.yaml``：37 行全读回来、16 行停用、**零 problem**。
+    """出厂 ``config/products.yaml``：37 行全读回来、15 行停用、**零 problem**。
 
     这一条同时钉住两件事：
     * 迁移没把行弄丢（``#`` 注释是"读不到"，字段是"读得到但不参与"）；
     * 停用之后"每个 Adapter 的工具都在表里声明过"那条不变量仍成立
       （``test_tool_authority`` 读的是整张表，停用不等于删声明）。
+
+    ``C82 PSW 63104`` 已按 PCIe Switch 升级批次启用（2026-12-29）→ 停用 16 → 15、
+    启用 21 → 22。
     """
     catalog = load_catalog(Path("config/products.yaml"))
 
     assert catalog.problems == ()
     assert len(catalog) == 37
-    assert len(catalog.disabled_products) == 16
-    assert len(catalog.enabled_products) == 21
-    # IB 与 SWITCH 两族整族停用 → 表不再覆盖这两个类型（发现层仍会按硬件扫到它们，
-    # 只是扫到之后匹配不到固件，设备页按"未在册"默认隐藏）。
+    assert len(catalog.disabled_products) == 15
+    assert len(catalog.enabled_products) == 22
+    # IB 整族仍停用；SWITCH 族只剩 C82 PSW 63104 启用（其余 7 款停用）。
     disabled_types = {item.device_type for item in catalog.disabled_products}
     assert {"ib", "switch"} <= disabled_types
 

@@ -63,7 +63,7 @@ def reboot_host(host: Host, settings: Settings) -> tuple[bool, str]:
         if not submitted:
             detail = (result.stderr or result.stdout or "").strip()
             return False, f"重启命令下发失败（rc={result.return_code}）：{detail[:200]}"
-    except Exception as exc:  # noqa: BLE001 - 全链路不抛异常，失败转成 (False, 说明)
+    except Exception as exc:  # 全链路不抛异常，失败转成 (False, 说明)
         return False, f"重启命令下发异常：{type(exc).__name__}: {exc}"
     finally:
         with contextlib.suppress(Exception):

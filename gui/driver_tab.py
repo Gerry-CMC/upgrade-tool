@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,11 +28,17 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
-    QProgressBar,
-    QTableWidgetItem,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
+
+from gui.driver_board import DriverBoard
+from gui.presentation import _LOG_COMMAND_RULE, _remote_verdict
+
+#: 驱动流水里**整条就是一条远端命令**的阶段 —— ``executor._install_host`` 只在安装段
+#: 下发包管理器命令（``sudo -n rpm -Uvh …``）；其它阶段只是过程说明。
+_COMMAND_STAGE: str = "安装"
 
 _DRIVER_COLUMNS: tuple[str, ...] = (
     "主机",
@@ -44,17 +51,6 @@ _DRIVER_COLUMNS: tuple[str, ...] = (
     "结果",
     "说明",
 )
-
-#: 「进度看板」的列（仿『任务执行』页的每行状态 + 百分比，按 主机 × 驱动 一行）。
-_PROGRESS_COLUMNS: tuple[str, ...] = ("主机", "厂商", "模块", "阶段", "状态", "进度")
-
-#: 进度状态码（``executor.PROGRESS_*``）→ 看板中文状态。
-_PROGRESS_STATE_LABELS: dict[str, str] = {
-    "RUNNING": "进行中",
-    "DONE": "完成",
-    "FAILED": "失败",
-    "SKIPPED": "跳过",
-}
 
 
 def _row_problem_line(row: Any) -> str | None:
@@ -76,12 +72,68 @@ def _row_problem_line(row: Any) -> str | None:
     return f"{head}｜{first_note}" if first_note else head
 
 
+def _driver_log_lines(host_token: str, address: str, stage: str, text: str) -> list[str]:
+    """一条驱动流水 → 主「日志」页要打印的行（纯函数，不碰 Qt）。
+
+    形态与固件命令**同一套**（``gui.main.MainWindow._on_live_event``）：
+
+    * 每行都带 ``[主机]`` 前缀 —— 主窗口 ``_log`` 是**逐行**按主机标识分桶的；
+      续行不带标识就全堆进 ``(全局)``，一台机器的流水会被拆散；
+    * 续行前面两个空格 → 落进「只看命令与输出」的口径
+      （``gui.main.MainWindow._is_command_log_line``）。
+    """
+    rows = str(text).splitlines() or [""]
+    head = "　".join(part for part in (f"驱动·{stage}", address) if part)
+    lines = [f"[{host_token}] {head}  {rows[0]}"]
+    lines.extend(f"[{host_token}]   {row}" for row in rows[1:] if row.strip())
+    return lines
+
+
+def _driver_verdict(return_code: int | None, output: str) -> str:
+    """驱动安装命令的结论词 —— 判据不另立一套，直接用日志页那份 ``_remote_verdict``。"""
+    return _remote_verdict({"return_code": return_code, "output": output, "timed_out": False})
+
+
+def _driver_command_block(
+    host_token: str, address: str, command: str, *, verdict: str, output: str
+) -> tuple[list[str], str]:
+    """安装命令（+ 退出码/输出）→ 固件同形的命令块：分隔线 + ``· $ 命令`` + 缩进输出。
+
+    返回 ``(要打印的行, 命令正文)``：正文（``驱动·安装　<地址>　成功 · $ sudo -n rpm …``）
+    要**原样**登记进主窗口的 ``_log_command_lines`` —— 点日志页那一行时
+    ``_log_body`` 剥掉时间戳与 ``[主机] `` 前缀后拿到的正是它，差一个字就对不上。
+    """
+    summary = "　".join(part for part in (f"驱动·{_COMMAND_STAGE}", address, verdict) if part)
+    body = f"{summary} · $ {command}"
+    lines = [f"[{host_token}] {_LOG_COMMAND_RULE}", f"[{host_token}] {body}"]
+    lines.extend(f"[{host_token}]   {row}" for row in str(output).splitlines() if row.strip())
+    return lines, body
+
+
+def _driver_pending_lines(host_token: str, address: str, command: str) -> list[str]:
+    """命令没等到 ``rc=`` 时的兜底形态：分隔线 + ``· $ 命令``，不打结论词（没有退出码）。"""
+    return _driver_command_block(host_token, address, command, verdict="", output="")[0]
+
+
+def _split_rc(text: str) -> tuple[int | None, str]:
+    """``"rc=0\\n<输出>"`` → ``(退出码, 输出)``；读不到退出码给 ``None``。"""
+    head, _sep, rest = str(text).partition("\n")
+    raw = head.strip().removeprefix("rc=").strip()
+    try:
+        return int(raw), rest
+    except ValueError:
+        return None, rest
+
+
 class DriverTab(QWidget):
     """「驱动」页签。``window`` 只用于取配置上下文 / 清单 / 起 Worker 的既有入口。"""
 
     def __init__(self, window) -> None:
         super().__init__()
         self._window = window
+        #: 已下发、还没等到 ``rc=`` 那一行的安装命令（按 host_id）：两行合起来才打
+        #: 固件那样的命令块 —— 结论词要退出码。
+        self._pending_command: dict[str, str] = {}
         self._build()
 
     # ------------------------------------------------------------------ #
@@ -157,27 +209,26 @@ class DriverTab(QWidget):
         bar.addWidget(self.driver_install_button)
         layout.addLayout(bar)
 
+        # 上：主表（扫描/计划/结果）；下：任务执行看板（仿固件『任务执行』页：
+        # 步骤条 + 任务表 + 底部指标 + 环形图 + 事件流/命令与输出）。
+        self._vertical_splitter = QSplitter(Qt.Orientation.Vertical)
         self.driver_table = window._new_table(_DRIVER_COLUMNS)
-        layout.addWidget(self.driver_table, 1)
+        self._vertical_splitter.addWidget(self.driver_table)
+        self.board = DriverBoard(window._new_table)
+        self._vertical_splitter.addWidget(self.board)
+        self._vertical_splitter.setStretchFactor(0, 1)
+        self._vertical_splitter.setStretchFactor(1, 1)
+        self._vertical_splitter.setChildrenCollapsible(False)
+        self._vertical_splitter.setHandleWidth(8)
+        # 主表 4~6 行足够（下面还有看板），把高度让给任务执行看板：
+        # 右栏「事件流」只有 188px 时命令列表仅 2 行，吃不下整条 journal 流水。
+        self._vertical_splitter.setSizes([240, 520])
+        layout.addWidget(self._vertical_splitter, 1)
 
-        # 进度看板（主机 × 驱动一行）：安装/重启期间实时刷新「阶段 / 状态 / 进度」，
-        # 数据来自 Worker 的 driver_roster（点名）+ driver_stage（逐段回调）。
-        self._progress_rows: dict[tuple[str, str, str], int] = {}
-        progress_title = QLabel("进度看板（每主机 × 每驱动一行，安装/重启期间实时刷新）")
-        layout.addWidget(progress_title)
-        self.driver_progress_table = window._new_table(_PROGRESS_COLUMNS)
-        # 排序必须关掉：行号 → (主机,厂商,模块) 的映射由 _progress_rows 记住，表一排序就错位。
-        self.driver_progress_table.setSortingEnabled(False)
-        self.driver_progress_table.setMaximumHeight(150)
-        layout.addWidget(self.driver_progress_table)
-        progress_row = QHBoxLayout()
-        self.driver_progress_bar = QProgressBar()
-        self.driver_progress_bar.setRange(0, 100)
-        self.driver_progress_bar.setValue(0)
-        progress_row.addWidget(self.driver_progress_bar, 1)
-        self.driver_progress_label = QLabel("尚未执行")
-        progress_row.addWidget(self.driver_progress_label)
-        layout.addLayout(progress_row)
+        # 兼容别名：既有调用点/测试按旧名访问看板控件（表 / 进度条 / 计数标签）。
+        self.driver_progress_table = self.board.table
+        self.driver_progress_bar = self.board.progress_bar
+        self.driver_progress_label = self.board.summary_label
 
         self.driver_log = QPlainTextEdit()
         self.driver_log.setReadOnly(True)
@@ -224,6 +275,7 @@ class DriverTab(QWidget):
         ctx = window._require_inventory()
         if ctx is None:
             return None
+        self._ctx = ctx
         hosts = window._enabled_hosts(ctx)
         if not hosts:
             return None
@@ -251,6 +303,12 @@ class DriverTab(QWidget):
         stage = getattr(worker, "driver_stage", None)
         if stage is not None:
             stage.connect(self._on_stage)
+        phase = getattr(worker, "driver_phase", None)
+        if phase is not None:
+            phase.connect(self._on_phase)
+        log = getattr(worker, "driver_log", None)
+        if log is not None:
+            log.connect(self._on_log)
         worker.failed.connect(self._window._on_failed)
         worker.finished_ok.connect(self._on_done)
         self._window._run_worker(worker)
@@ -266,6 +324,7 @@ class DriverTab(QWidget):
             return
         ctx, hosts, drivers_root, vendor, matrix_ref = common
         self._reset_progress_board("扫描为只读操作，不产生安装进度")
+        self.board.set_metrics(parallel=self._parallel(), reboot="—")
         self._start(
             DriverWorker(
                 ctx=ctx,
@@ -301,6 +360,7 @@ class DriverTab(QWidget):
         if answer != QMessageBox.StandardButton.Yes:
             return
         self._reset_progress_board("已提交，等待点名…")
+        self.board.set_metrics(parallel=self._parallel(), reboot="是" if reboot else "否")
         self._start(
             DriverWorker(
                 ctx=ctx,
@@ -383,85 +443,129 @@ class DriverTab(QWidget):
         return tuple(dict.fromkeys(name for name in names if name))
 
     # ------------------------------------------------------------------ #
-    # 进度看板
+    # 任务执行看板（真身是 gui.driver_board.DriverBoard，这里只做转发）
     # ------------------------------------------------------------------ #
+    def _parallel(self) -> str:
+        """底部「并行度」= settings 的 ``execution.max_hosts``（与安装池同一个数）。"""
+        ctx = getattr(self, "_ctx", None)
+        settings = getattr(ctx, "settings", None)
+        execution = getattr(settings, "execution", None)
+        value = getattr(execution, "max_hosts", None)
+        return str(value) if value else "—"
+
     def _reset_progress_board(self, note: str = "尚未执行") -> None:
-        """清空进度看板（新一次安装/扫描开始前调用）。"""
-        self._progress_rows = {}
-        self.driver_progress_table.setRowCount(0)
-        self.driver_progress_bar.setValue(0)
-        self.driver_progress_label.setText(note)
+        """清空看板（新一次安装/扫描开始前调用）。"""
+        self._flush_pending_commands()
+        self.board.reset(note)
 
     def _on_roster(self, rows: list) -> None:
         """安装点名：把每个 (主机, 厂商, 模块) 铺成「等待中 / 0%」一行。"""
-        self._progress_rows = {}
-        self.driver_progress_table.setSortingEnabled(False)
-        self.driver_progress_table.setRowCount(0)
-        self.driver_progress_bar.setValue(0)
-        for item in rows or []:
-            if not isinstance(item, dict):
-                continue
-            key = (
-                str(item.get("host_id") or ""),
-                str(item.get("vendor") or ""),
-                str(item.get("module") or ""),
-            )
-            index = self.driver_progress_table.rowCount()
-            self.driver_progress_table.insertRow(index)
-            cells = (key[0], key[1], key[2], "等待中", "等待", "0%")
-            for column, value in enumerate(cells):
-                self.driver_progress_table.setItem(index, column, QTableWidgetItem(value))
-            self._progress_rows[key] = index
-        total = len(self._progress_rows)
-        self.driver_progress_label.setText(f"排队中：共 {total} 条任务" if total else "尚未执行")
+        self.board.set_roster(rows)
 
     def _on_stage(self, payload: dict) -> None:
-        """阶段推进：刷新对应行的 阶段 / 状态 / 进度，并更新总进度条与计数。"""
-        if not isinstance(payload, dict):
+        """阶段推进：刷新对应行的 阶段 / 状态 / 进度，并同步环形图与事件流。"""
+        self.board.apply_stage(payload)
+
+    def _on_phase(self, index: int) -> None:
+        """步骤条推进（0=读取仓库 … 4=生成报告）。"""
+        self.board.set_phase(index)
+
+    def _on_log(self, payload: dict) -> None:
+        """命令流水 → 看板「命令与输出」+ **主窗口「日志」页**（实时详细打印）。
+
+        ``executor._Journal.line`` 每写一行就回调一次，payload =
+        ``{time, host_id, stage, text}``（``text`` 可能多行）。看板那份进事件流，
+        主日志这份是**现场排障要的那份**：连接 / 上传 / 安装命令与输出 / 校验 /
+        重启逐行进「日志」页，按主机分桶。
+        """
+        self.board.add_log(payload)
+        self._print_detail(payload)
+
+    def _host_address(self, host_id: str) -> str:
+        """主机 ID → 清单里的地址（同主窗口口径；取不到退回主机 ID）。"""
+        resolve = getattr(self._window, "_host_address", None)
+        address = str(resolve(host_id) or "") if callable(resolve) else ""
+        return address or host_id
+
+    def _print_detail(self, payload: dict) -> None:
+        """一条驱动流水 → 主「日志」页的行（带 ``[主机]`` 前缀，逐行可归桶）。
+
+        安装命令分两行来（先是命令本身，随后是 ``rc=N\\n<输出>``）：命令先存进
+        :attr:`_pending_command`，等 ``rc=`` 到了再合成固件那样的命令块。
+        """
+        log = getattr(self._window, "_log", None)
+        if not callable(log):
             return
-        key = (
-            str(payload.get("host_id") or ""),
-            str(payload.get("vendor") or ""),
-            str(payload.get("module") or ""),
-        )
-        index = self._progress_rows.get(key)
-        if index is None:
+        host_id = str(payload.get("host_id") or "")
+        stage = str(payload.get("stage") or "")
+        text = str(payload.get("text") or "")
+        address = self._host_address(host_id)
+        token = address or host_id
+        pending = self._pending_command.pop(host_id, None)
+        if stage == _COMMAND_STAGE and not text.startswith("rc="):
+            if pending:  # 同一台机器连下两条命令（不该发生）→ 先把上一条打出来，不丢行
+                log("\n".join(_driver_pending_lines(token, address, pending)))
+            self._pending_command[host_id] = text
             return
-        state = str(payload.get("state") or "RUNNING")
-        try:
-            percent = max(0, min(100, int(payload.get("percent") or 0)))
-        except (TypeError, ValueError):
-            percent = 0
-        self.driver_progress_table.setItem(
-            index, 3, QTableWidgetItem(str(payload.get("stage") or ""))
+        if stage == _COMMAND_STAGE:
+            if not pending:  # 没抓到命令行（看板中途接管日志）→ 原样打
+                log("\n".join(_driver_log_lines(token, address, stage, text)))
+                return
+            return_code, output = _split_rc(text)
+            lines, body = _driver_command_block(
+                token, address, pending, verdict=_driver_verdict(return_code, output), output=output
+            )
+            self._register_command_record(body, host_id, pending, return_code, output)
+            log("\n".join(lines))
+            return
+        if pending:  # 命令没等到 rc 就换了阶段（安装抛异常等）→ 先把命令本身打出来
+            log("\n".join(_driver_pending_lines(token, address, pending)))
+        log("\n".join(_driver_log_lines(token, address, stage, text)))
+
+    def _register_command_record(
+        self, body: str, host_id: str, command: str, return_code: int | None, output: str
+    ) -> None:
+        """登记命令回显：日志页点中这条命令时详情面板给出整段明细。
+
+        与固件共用同两份表（``_exec_records`` / ``_log_command_lines``）—— 它们只被
+        ``_log_detail_text`` 读取，不掺进任务执行看板的事件流；``task_id`` 用 ``DRV:``
+        前缀与固件按 task_id 归组的记录互不相干。
+        """
+        records = getattr(self._window, "_exec_records", None)
+        index = getattr(self._window, "_log_command_lines", None)
+        if not isinstance(records, dict) or not isinstance(index, dict):
+            return
+        task_id = f"DRV:{host_id}"
+        rows = records.setdefault(task_id, [])
+        rows.append(
+            {
+                "stage": _COMMAND_STAGE,
+                "stage_label": f"驱动·{_COMMAND_STAGE}",
+                "host_id": host_id,
+                "command": command,
+                "return_code": return_code,
+                "timed_out": False,
+                "output": output,
+            }
         )
-        self.driver_progress_table.setItem(
-            index, 4, QTableWidgetItem(_PROGRESS_STATE_LABELS.get(state, state))
-        )
-        self.driver_progress_table.setItem(index, 5, QTableWidgetItem(f"{percent}%"))
-        self._refresh_progress_summary()
+        if len(rows) > 200:  # 与固件同一配额：只保尾部（排障要的是「卡在哪一步」）
+            del rows[:-200]
+        index[body] = task_id
+
+    def _flush_pending_commands(self) -> None:
+        """把还没等到 ``rc=`` 的命令行补打进主日志（任务提前结束/换轮次时的兜底）。"""
+        items = list(self._pending_command.items())
+        self._pending_command.clear()
+        log = getattr(self._window, "_log", None)
+        if not callable(log) or not items:
+            return
+        for host_id, command in items:
+            address = self._host_address(host_id)
+            log("\n".join(_driver_pending_lines(address or host_id, address, command)))
 
     def _refresh_progress_summary(self) -> None:
-        """按看板当前各行汇总：进度条 = 各行百分比均值，标签 = 各状态计数。"""
-        rows = self.driver_progress_table.rowCount()
-        if not rows:
-            return
-        counts: dict[str, int] = {"进行中": 0, "完成": 0, "失败": 0, "跳过": 0, "等待": 0}
-        percents: list[int] = []
-        for index in range(rows):
-            status_item = self.driver_progress_table.item(index, 4)
-            status = status_item.text() if status_item is not None else "等待"
-            counts[status] = counts.get(status, 0) + 1
-            pct_item = self.driver_progress_table.item(index, 5)
-            try:
-                percents.append(int((pct_item.text() if pct_item else "0").rstrip("%")))
-            except ValueError:
-                percents.append(0)
-        self.driver_progress_bar.setValue(int(sum(percents) / len(percents)))
-        self.driver_progress_label.setText(
-            f"完成 {counts['完成']} · 失败 {counts['失败']} · 跳过 {counts['跳过']} · "
-            f"进行中 {counts['进行中']} · 等待 {counts['等待']}（共 {rows}）"
-        )
+        """兼容旧入口：按看板当前各行重算进度条与计数标签。"""
+        self.board.refresh_summary()
 
     def _remember_vendor(self, vendor_key: str) -> None:
         """入库成功后把厂商放进页签的厂商下拉并选中（下一步就是扫描/安装）。"""
@@ -477,6 +581,7 @@ class DriverTab(QWidget):
     def _on_done(self, payload: dict) -> None:
         # 失败路径的 finished_ok 只有 {"ok": False, "error": ...} —— 不能当「完成」写日志
         # （旧实现 payload 里没 summary 就回落成「完成」，失败也会在日志里刷一行「完成」）。
+        self._flush_pending_commands()
         if payload.get("ok") is False:
             self.driver_progress_label.setText(f"失败：{payload.get('error') or '驱动任务未完成'}")
             self._broadcast(f"失败：{payload.get('error') or '驱动任务未完成'}")
@@ -503,6 +608,8 @@ class DriverTab(QWidget):
         self._broadcast(str(payload.get("summary") or "完成"))
         job_id = str(payload.get("job_id") or "")
         if job_id:
+            self.board.apply_results(rows)
+            self.board.finish()
             self._broadcast(
                 f"完整命令输出：「日志」页 →「查看」下拉选「历史 Job：{job_id}」"
                 f"（产物目录 logs/{job_id}/）"

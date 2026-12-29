@@ -57,6 +57,10 @@ PROGRESS_SKIPPED: Final[str] = "SKIPPED"
 #: 由 GUI 的 ``DriverWorker`` 传进来转发成 Qt 信号（CLI 不传 = 什么都没有，行为不变）。
 ProgressCallback = Callable[[dict[str, Any]], None]
 
+#: 命令流水观察点：``on_log({time, host_id, stage, text})`` —— 每写一行 journal 就回调一次
+#: （GUI 的『命令与输出』用它；不传 = 只落文件，行为不变）。
+LogCallback = Callable[[dict[str, Any]], None]
+
 
 def _progress_state(result: str) -> str:
     """终态结果 ``RESULT_*`` → 看板状态码。"""
@@ -93,7 +97,7 @@ def _emit_progress(
                 "message": message,
             }
         )
-    except Exception:  # noqa: BLE001 - 观察点是旁路，绝不反向影响安装
+    except Exception:  # 观察点是旁路，绝不反向影响安装
         return
 
 
@@ -173,11 +177,17 @@ class DriverJobResult:
 
 
 class _Journal:
-    """单台主机的执行日志（线程安全：每条直接 append 到该主机自己的文件）。"""
+    """单台主机的执行日志（线程安全：每条直接 append 到该主机自己的文件）。
 
-    def __init__(self, path: Path, host_id: str) -> None:
+    ``on_log``（默认 ``None``）：GUI 看板『命令与输出』的旁路观察点，**与文件同源**
+    ——每写一行就回调一次。观察点抛异常一律吞掉：看板坏掉不能让安装失败
+    （与 ``on_progress`` 同一条纪律）。
+    """
+
+    def __init__(self, path: Path, host_id: str, on_log: LogCallback | None = None) -> None:
         self._path = path
         self._host_id = host_id
+        self._on_log = on_log
         self._lock = threading.Lock()
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text("", encoding="utf-8", newline="")
@@ -186,6 +196,12 @@ class _Journal:
         stamp = datetime.now().strftime("%H:%M:%S")
         with self._lock, self._path.open("a", encoding="utf-8", newline="") as handle:
             handle.write(f"[{stamp}] {self._host_id} {stage} {text}\n")
+        if self._on_log is None:
+            return
+        try:
+            self._on_log({"time": stamp, "host_id": self._host_id, "stage": stage, "text": text})
+        except Exception:  # 观察点是旁路，绝不反向影响安装
+            return
 
 
 def _tail(text: str, *, lines: int = 20) -> str:
@@ -520,7 +536,7 @@ def _reboot_and_reverify(
                 continue
             try:
                 updated.append(_verify_after_reboot(task, executor, journal=journal))
-            except Exception as exc:  # noqa: BLE001 - 单条复验失败不拖垮整机
+            except Exception as exc:  # 单条复验失败不拖垮整机
                 journal.line("重启校验", f"{task.module} 复验异常：{type(exc).__name__}: {exc}")
                 updated.append(
                     _fail_task(
@@ -545,6 +561,7 @@ def _install_host(
     job_id: str,
     reboot: bool = False,
     on_progress: ProgressCallback | None = None,
+    on_log: LogCallback | None = None,
 ) -> tuple[DriverTaskResult, ...]:
     """一台主机上的多个驱动任务**串行**（同机并发跑两个 rpm/dpkg 会抢包管理器锁）。
 
@@ -557,7 +574,7 @@ def _install_host(
     tasks: list[DriverTaskResult] = []
     for entry in entries:
         log_name = f"{assert_path_safe(host_id, 'host_id')}__{entry.vendor}_{entry.module}.log"
-        journal = _Journal(job_dir / log_name, host_id)
+        journal = _Journal(job_dir / log_name, host_id, on_log)
         tasks.append(
             _install_one(
                 entry,
@@ -576,13 +593,13 @@ def _install_host(
                 host,
                 tasks,
                 settings=settings,
-                journal=_Journal(job_dir / reboot_log, host_id),
+                journal=_Journal(job_dir / reboot_log, host_id, on_log),
                 on_progress=on_progress,
             )
         )
     elif reboot and host is not None:
         summary = "、".join(f"{t.module}={t.result}" for t in tasks) or "无任务"
-        _Journal(job_dir / reboot_log, host_id).line(
+        _Journal(job_dir / reboot_log, host_id, on_log).line(
             "重启",
             f"已勾选「安装后重启」，但本机没有安装成功的驱动（{summary}），未执行重启",
         )
@@ -598,6 +615,7 @@ def run_driver_job(
     layout: Layout,
     reboot: bool = False,
     on_progress: ProgressCallback | None = None,
+    on_log: LogCallback | None = None,
 ) -> DriverJobResult:
     """按计划条目执行：跨主机并发（``max_hosts``）、同主机多驱动串行；结果按 ``task_key`` 落盘。
 
@@ -605,6 +623,7 @@ def run_driver_job(
     则重启一次并复验运行版本（见 :func:`_reboot_and_reverify`）。
     ``on_progress``（默认 ``None``）：进度看板观察点，过程态见 :func:`_emit_progress`；
     执行完还给每个条目补一条终态（``state`` = DONE / FAILED / SKIPPED，``percent`` = 100）。
+    ``on_log``（默认 ``None``）：命令流水观察点 —— 每写一行 journal 就回调（见 :class:`_Journal`）。
     """
     job_dir = layout.job_dir(job_id)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -631,6 +650,7 @@ def run_driver_job(
                     job_id=job_id,
                     reboot=reboot,
                     on_progress=on_progress,
+                    on_log=on_log,
                 ): host_entries
                 for host_id, host_entries in by_host.items()
             }
@@ -649,13 +669,20 @@ def run_driver_job(
 
     ordered = tuple(results[entry.task_key] for entry in entries)
     # 终态进度：每个条目都发一条（含 SKIPPED / UP_TO_DATE —— 看板据此把整屏收口成 100%）。
+    # 阶段名按结果分三种：跳过件（已是最新 / 被阻断）写「完成」会与状态列自相矛盾。
     for task in ordered:
+        if task.result == RESULT_INSTALLED:
+            stage = "完成"
+        elif task.result == RESULT_FAILED:
+            stage = "失败"
+        else:
+            stage = "跳过"
         _emit_progress(
             on_progress,
             host_id=task.host_id,
             vendor=task.vendor,
             module=task.module,
-            stage="完成" if task.result != RESULT_FAILED else "失败",
+            stage=stage,
             percent=100,
             state=_progress_state(task.result),
             message=task.message,

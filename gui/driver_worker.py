@@ -33,6 +33,12 @@ class DriverWorker(_BaseWorker):
     #: 进度看板阶段推进：``{"host_id","vendor","module","stage","state","percent","message"}``
     #: （来自由 ``run_driver_job(on_progress=...)`` 逐段回调）。
     driver_stage = Signal(dict)
+    #: 步骤条推进：0=读取仓库 1=扫描主机 2=制定计划 3=安装驱动 4=生成报告
+    #: （扫描只走到 2；3/4 由安装段推进 —— 顺序与 ``run`` 里真实执行顺序一致）。
+    driver_phase = Signal(int)
+    #: 命令流水：``{"time","host_id","stage","text"}``（``run_driver_job(on_log=...)`` 逐行回调）
+    #: —— 看板『命令与输出』用它，与 ``logs/<DRV-ID>/<host>__<vendor>_<module>.log`` 同源。
+    driver_log = Signal(dict)
 
     def __init__(
         self,
@@ -69,6 +75,8 @@ class DriverWorker(_BaseWorker):
         from firmware_manager.drivers.targets import DriverTargetsError, build_scope
 
         def _scan() -> dict:
+            # 步骤条：0=读取仓库 1=扫描主机 2=制定计划（3/4 由安装段推进）。
+            self.driver_phase.emit(0)
             repo = DriverRepository(Path(self._drivers_root))
             problems = repo.verify()
             if problems:
@@ -78,6 +86,7 @@ class DriverWorker(_BaseWorker):
                 self.progress.emit(
                     f"驱动仓库不可用（{problem}）；仍探测 {len(self._hosts)} 台主机的主机侧现状"
                 )
+                self.driver_phase.emit(1)
                 probes = probe_hosts(self._hosts, modules=(), settings=self._ctx.settings)
                 return {
                     "vendors": [],
@@ -94,6 +103,7 @@ class DriverWorker(_BaseWorker):
             except DriverTargetsError as exc:
                 # 矩阵不合法 = 整份拒用（不碰主机安装），但仍探测主机侧给事实。
                 self.progress.emit(f"驱动目标矩阵不可用：{exc}")
+                self.driver_phase.emit(1)
                 probes = probe_hosts(self._hosts, modules=(), settings=self._ctx.settings)
                 return {
                     "vendors": [],
@@ -103,12 +113,14 @@ class DriverWorker(_BaseWorker):
                 }
             modules = modules_for_specs(repo, matrix.specs)
             self.progress.emit(f"探测 {len(self._hosts)} 台主机（模块：{'、'.join(modules)}）…")
+            self.driver_phase.emit(1)
             probes = probe_hosts(
                 self._hosts,
                 modules=modules,
                 settings=self._ctx.settings,
                 package_names=package_names_for_specs(repo, matrix.specs, modules),
             )
+            self.driver_phase.emit(2)
             from firmware_manager.drivers.planner import plan_matrix
 
             pci_by = pci_by_host(self._hosts, matrix.vendors(), self._ctx.repo.devices_of)
@@ -173,12 +185,14 @@ class DriverWorker(_BaseWorker):
                         "module": e.module,
                         "action": e.action,
                         "os_key": e.os_key or "",
+                        "installed_version": e.installed_version or "",
                         "target_version": e.target_version or "",
                     }
                     for e in entries
                 ]
             )
-            return run_driver_job(
+            self.driver_phase.emit(3)
+            job = run_driver_job(
                 job_id=job_id,
                 entries=entries,
                 hosts={host.id: host for host in self._hosts},
@@ -186,7 +200,11 @@ class DriverWorker(_BaseWorker):
                 layout=self._ctx.layout,
                 reboot=self._reboot,
                 on_progress=self.driver_stage.emit,
+                on_log=self.driver_log.emit,
             )
+            # 报告由 run_driver_job 末尾 write_summary 落盘 —— 到这里第 5 步才算当前。
+            self.driver_phase.emit(4)
+            return job
 
         job = self._guard("驱动安装", _install)
         if job is None:

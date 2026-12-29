@@ -135,7 +135,17 @@ def test_row_problem_line_marks_failed_and_skipped_rows() -> None:
     )
     assert _row_problem_line(blocked) is not None
 
-    ok_row = ("srv-004", "linkdata", "ps3stor", "el9-x86_64", "1.0", "1.0", "INSTALL", "INSTALLED（成功）", "安装完成")
+    ok_row = (
+        "srv-004",
+        "linkdata",
+        "ps3stor",
+        "el9-x86_64",
+        "1.0",
+        "1.0",
+        "INSTALL",
+        "INSTALLED（成功）",
+        "安装完成",
+    )
     assert _row_problem_line(ok_row) is None
 
 
@@ -226,10 +236,132 @@ def test_on_done_broadcasts_failure_reason_to_main_log(window) -> None:
     )
     assert "sudo：需要密码" in page.driver_log.toPlainText()
     assert _JOB_ID in page.driver_log.toPlainText()
-    live_lines = [
-        body for bucket in window._live_log_buckets.values() for _stamp, body in bucket
-    ]
+    live_lines = [body for bucket in window._live_log_buckets.values() for _stamp, body in bucket]
     joined = "\n".join(live_lines)
     assert "sudo：需要密码" in joined, joined[-500:]
     assert f"驱动任务 {_JOB_ID}：安装 0，失败 1" in joined
     assert f"历史 Job：{_JOB_ID}" in joined
+
+
+# ---------------------------------------------------------------------- #
+# 5. 驱动页签：详细流水**实时**进主「日志」页（连接/上传/安装/校验/重启逐行）
+# ---------------------------------------------------------------------- #
+def _driver_page(window):
+    tabs = [window.tabs.tabText(i) for i in range(window.tabs.count())]
+    return window.tabs.widget(tabs.index("驱动"))
+
+
+def _live_bodies(window, bucket: str) -> list[str]:
+    return [body for _stamp, body in window._live_log_buckets.get(bucket, ())]
+
+
+def test_driver_detail_lines_prefix_every_line_with_host_token() -> None:
+    """纯函数：每行都带 ``[主机]`` 前缀，续行缩进两格（主日志逐行分桶 + 命令过滤口径）。"""
+    pytest.importorskip("PySide6", reason="GUI 依赖未安装（Linux CLI 场景允许不装）")
+    from gui.driver_tab import _driver_log_lines
+
+    lines = _driver_log_lines(
+        "172.17.234.150", "172.17.234.150", "上传", "ps3stor.rpm → /tmp/x\n续行一"
+    )
+    assert lines == [
+        "[172.17.234.150] 驱动·上传　172.17.234.150  ps3stor.rpm → /tmp/x",
+        "[172.17.234.150]   续行一",
+    ]
+
+
+def test_live_driver_detail_prints_command_block_into_host_bucket(window) -> None:
+    """安装命令 + ``rc=0`` 合成固件同形的命令块，整段落进该主机桶（不落 (全局)）。"""
+    pytest.importorskip("PySide6", reason="GUI 依赖未安装（Linux CLI 场景允许不装）")
+    from gui.presentation import _LOG_COMMAND_RULE
+
+    window._host_labels = {"srv-004": "172.17.234.150"}
+    page = _driver_page(window)
+    page._on_log(
+        {
+            "time": "12:05:30",
+            "host_id": "srv-004",
+            "stage": "连接",
+            "text": "SSH 连接 172.17.234.150:22",
+        }
+    )
+    page._on_log(
+        {
+            "time": "12:05:31",
+            "host_id": "srv-004",
+            "stage": "安装",
+            "text": "sudo -n rpm -Uvh --force --nodeps /tmp/x/ps3stor.rpm",
+        }
+    )
+    # rc 那一行来之前，命令行**不**单独打（否则结论词拿不到退出码）
+    assert not any("sudo -n rpm" in body for body in _live_bodies(window, "srv-004"))
+
+    page._on_log(
+        {
+            "time": "12:06:09",
+            "host_id": "srv-004",
+            "stage": "安装",
+            "text": "rc=0\ndracut: 处理模块\n\nps3stor-2.10.0.10 ###",
+        }
+    )
+    bodies = _live_bodies(window, "srv-004")
+    assert "[172.17.234.150] 驱动·连接　172.17.234.150  SSH 连接 172.17.234.150:22" in bodies
+    assert f"[172.17.234.150] {_LOG_COMMAND_RULE}" in bodies
+    assert (
+        "[172.17.234.150] 驱动·安装　172.17.234.150　成功 · $ "
+        "sudo -n rpm -Uvh --force --nodeps /tmp/x/ps3stor.rpm"
+    ) in bodies
+    assert "[172.17.234.150]   dracut: 处理模块" in bodies
+    assert "[172.17.234.150]   ps3stor-2.10.0.10 ###" in bodies
+    # 续行留在主机桶里：没主机前缀就会掉进 (全局)，一台机器的流水被拆散
+    assert "dracut" not in "\n".join(_live_bodies(window, GLOBAL_BUCKET))
+    assert "sudo -n rpm -Uvh" in window.log_view.toPlainText()
+
+
+def test_live_driver_command_line_resolves_detail_panel(window) -> None:
+    """点日志页那条驱动命令行，详情面板给出结论与输出（不是「不对应任何远端命令输出」）。"""
+    pytest.importorskip("PySide6", reason="GUI 依赖未安装（Linux CLI 场景允许不装）")
+    window._host_labels = {"srv-004": "172.17.234.150"}
+    page = _driver_page(window)
+    page._on_log(
+        {"host_id": "srv-004", "stage": "安装", "text": "sudo -n rpm -Uvh /tmp/x/ps3stor.rpm"}
+    )
+    page._on_log({"host_id": "srv-004", "stage": "安装", "text": "rc=1\nsudo：需要密码"})
+    line = (
+        "[12:06:09] [172.17.234.150] 驱动·安装　172.17.234.150　退出码 1 · $ "
+        "sudo -n rpm -Uvh /tmp/x/ps3stor.rpm"
+    )
+    detail = window._log_detail_text(line)
+    assert "结论：退出码 1" in detail
+    assert "sudo：需要密码" in detail
+    assert "不对应任何远端命令输出" not in detail
+
+
+def test_driver_detail_lines_fall_under_command_only_filter(window) -> None:
+    pytest.importorskip("PySide6", reason="GUI 依赖未安装（Linux CLI 场景允许不装）")
+    from gui.presentation import _LOG_COMMAND_RULE
+
+    assert window._is_command_log_line(
+        "[12:00:00] [172.17.234.150] 驱动·安装　172.17.234.150　成功 · $ sudo -n rpm -Uvh x"
+    )
+    assert window._is_command_log_line("[12:00:00] [172.17.234.150]   dracut: 处理模块")
+    assert window._is_command_log_line(f"[12:00:00] [172.17.234.150] {_LOG_COMMAND_RULE}")
+    # 过程说明行不算命令输出
+    assert not window._is_command_log_line(
+        "[12:00:00] [172.17.234.150] 驱动·连接　172.17.234.150  SSH 连接 172.17.234.150:22"
+    )
+
+
+def test_driver_pending_command_flushed_when_rc_never_arrives(window) -> None:
+    """安装抛异常 → 命令没等到 ``rc=`` 也不能丢：换阶段时先补打命令行本身。"""
+    pytest.importorskip("PySide6", reason="GUI 依赖未安装（Linux CLI 场景允许不装）")
+    window._host_labels = {"srv-004": "172.17.234.150"}
+    page = _driver_page(window)
+    page._on_log(
+        {"host_id": "srv-004", "stage": "安装", "text": "sudo -n rpm -Uvh /tmp/x/ps3stor.rpm"}
+    )
+    page._on_log({"host_id": "srv-004", "stage": "异常", "text": "RuntimeError: 连接断了"})
+    bodies = _live_bodies(window, "srv-004")
+    assert (
+        "[172.17.234.150] 驱动·安装　172.17.234.150 · $ sudo -n rpm -Uvh /tmp/x/ps3stor.rpm"
+    ) in bodies
+    assert "[172.17.234.150] 驱动·异常　172.17.234.150  RuntimeError: 连接断了" in bodies

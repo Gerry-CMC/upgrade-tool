@@ -348,6 +348,7 @@ products:
   cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
   pci_ids:
   - 1eb6:6002
+
 - model: C82 PSW 62064
   vendor: Stars
   enabled: false
@@ -358,6 +359,7 @@ products:
   cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
   pci_ids:
   - 1eb6:6003
+
 - model: C82 PSW 62104
   vendor: Stars
   enabled: false
@@ -368,16 +370,17 @@ products:
   cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
   pci_ids:
   - 1eb6:6004
+
 - model: C82 PSW 63104
   vendor: Stars
-  enabled: false
+  enabled: yes
   device_type: switch
   firmware_dir: switch/Stars/C82-PSW-63104
   tool: ps3cli
-  upgrade_command: ps3cli /psw{c_index} download file={remote_fw} fwtype=4
-  cpld_upgrade_command: ps3cli /psw{c_index} download cpld file={remote_fw}
+  upgrade_command: ps3cli /psw{c_index} download file={remote_fw}
   pci_ids:
-  - 1eb6:6011
+  - 1eb6:6011:1eb6:6011
+
 - model: C82 PSW 63144
   vendor: Stars
   enabled: false
