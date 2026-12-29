@@ -38,6 +38,17 @@
 
 ### 修复
 
+- **`show termlog` 的整段输出不再灌进界面日志窗口（只落盘）**：备份阶段的配置变更日志
+  （RAID `ps3cli /cN show termlog type=config` / Switch `ps3cli /pswN show termlog`）一次几百到
+  上千行，整段回放进 GUI 日志页会把「刷到哪一步、为什么失败」那一屏冲掉（2026-12-29 现场反馈）。
+  落盘一字不少（`host.log` 与 `<device>/<stage>.log` 照旧），回放给界面的那一份只留一行
+  「（输出共 N 行，已完整写入 logs/<job>/<host_id>/host.log，界面不展开）」：
+  * 规则收在 `firmware_manager/core/executor/quiet_output.py`（`quiet_display_record` /
+    `QUIET_OUTPUT_COMMAND_MARKERS`），判据只看命令字面量、不设通用行数阈值
+    （`show all` / `lsblk` 等其它长输出行为不变）；
+  * 在 `TaskRunner._note_remote` 落盘之后、转交观察点之前应用，`meta["output_elided_lines"]`
+    留可追溯计数；
+  * 回归：`tests/test_termlog_quiet_display.py`（4 例）。
 - **PCIe Switch 升级后 BDF 重新枚举不再误判「设备丢失」**：Switch 固件含 PCIe 拓扑配置，
   刷写成功后 PCIe 可能重新枚举，卡仍在、版本已升，但 `pci_address` 从 `0000:23:00.0`
   变成新地址（现场 srv-010 升级后 lspci 上出现 `30:00.0` / `31:00.0`）。旧逻辑按老 BDF

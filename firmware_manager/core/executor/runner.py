@@ -43,6 +43,7 @@ from ...logstore.log_manager import LogManager, LogRecord
 from ...logstore.redact import redact
 from ...versioning import version_compare
 from .fsm import TERMINAL_TASK_STATES, assert_transition, next_states
+from .quiet_output import quiet_display_record
 from .upload_cache import UploadCache
 
 if TYPE_CHECKING:  # 仅类型引用：避免 transport <-> core 循环导入
@@ -3739,7 +3740,8 @@ class TaskRunner:
         **落盘在改派观察点之前，且不以 ``state`` 是否存在为前提**：生产链路的
         ``state`` 一定在（``JobOrchestrator`` 从 ``ctx.state()`` 取），但把
         "设备级日志"挂在状态管理器上会让单测/恢复重放里那份日志凭空消失 ——
-        而日志正是这些场景下唯一的取证来源。
+        而日志正是这些场景下唯一的取证来源。回放给界面的那份由
+        :func:`quiet_display_record` 掐掉整段旁证输出（``show termlog``），落盘一字不少。
         """
         device = self._live_device or self._device
         record = replace(
@@ -3752,10 +3754,8 @@ class TaskRunner:
         self._write_remote_log(record)
         if self._state is None:
             return
-        recorder = getattr(self._state, "remote_recorder", None)
-        if recorder is None:
-            return
-        recorder(record)
+        if (recorder := getattr(self._state, "remote_recorder", None)) is not None:
+            recorder(quiet_display_record(record, layout=self._layout, job_id=self._job.job_id))
 
     def _write_remote_log(self, record) -> None:
         """把一条远端命令记录落进设备级 ``*.log``（§19.1，**按 host_id/device_id 归类**）。
