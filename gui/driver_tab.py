@@ -144,10 +144,7 @@ class DriverTab(QWidget):
         layout = QVBoxLayout(self)
 
         bar = QHBoxLayout()
-        hint = QLabel(
-            "主机级驱动安装/升级（rpm/deb）：每主机每厂商一份；卡下系统直接阻断；"
-            "默认不重启（可勾选「安装后重启主机」）"
-        )
+        hint = QLabel("主机级驱动安装/升级（rpm/deb）；卡下系统直接阻断；默认不重启")
         hint.setToolTip(
             "驱动是「每主机每厂商一份」的内核模块包（如 ps3stor）。\n"
             "先点「① 扫描驱动状态」看结论，确认后再点「② 安装/升级驱动」。\n"
@@ -157,31 +154,52 @@ class DriverTab(QWidget):
         bar.addWidget(hint)
         bar.addStretch(1)
 
-        bar.addWidget(QLabel("驱动仓库"))
+        self.driver_scope_label = QLabel("")
+        self.driver_scope_label.setToolTip(
+            "跟随「升级配置」里选的产品型号：选了型号 → 只处理这些型号所属厂商的驱动，\n"
+            "且只保留真有选中型号卡的主机（按 PCI 身份比，没有该型号卡的主机不列出）；\n"
+            "没选型号 = 不按型号过滤（同旧行为）。"
+        )
+        bar.addWidget(self.driver_scope_label)
+        self._refresh_scope_label()
+        layout.addLayout(bar)
+
+        # 控件单独一行：全塞第一行会把窗口最小宽度顶到 2100px（窗口拖不窄）。
+        controls = QHBoxLayout()
+
+        controls.addWidget(QLabel("驱动仓库"))
         self.drivers_root_edit = QLineEdit("drivers")
         self.drivers_root_edit.setToolTip(
             "驱动包仓库根目录（含 DRIVERS.sha256）：<仓库根>/<厂商>/<模块>/<os_key>/<版本>/"
         )
         self.drivers_root_edit.setMinimumWidth(180)
-        bar.addWidget(self.drivers_root_edit)
+        controls.addWidget(self.drivers_root_edit)
 
-        bar.addWidget(QLabel("厂商"))
+        self.driver_open_dir_button = window._button(
+            "打开驱动目录",
+            self._open_drivers_root,
+            "在文件管理器里打开「驱动仓库」目录（当前所在的所有驱动：<厂商>/<模块>/<os_key>/<版本>/）",
+        )
+        controls.addWidget(self.driver_open_dir_button)
+
+        controls.addWidget(QLabel("厂商"))
         self.driver_vendor_combo = QComboBox()
         self.driver_vendor_combo.setEditable(True)
         self.driver_vendor_combo.setMinimumWidth(120)
         self.driver_vendor_combo.setToolTip(
-            "厂商键（小写，如 linkdata / broadcom）；点「① 扫描驱动状态」后自动填充"
+            "厂商键（小写，如 linkdata / broadcom）；留空 = 全部厂商，填了就只看这个厂商。\n"
+            "扫描完会把扫到的厂商补进下拉选项（只补选项，不改你填的值）。"
         )
-        bar.addWidget(self.driver_vendor_combo)
+        controls.addWidget(self.driver_vendor_combo)
 
-        bar.addWidget(QLabel("目标矩阵"))
+        controls.addWidget(QLabel("目标矩阵"))
         self.driver_matrix_combo = QComboBox()
         self.driver_matrix_combo.setMinimumWidth(150)
         self.driver_matrix_combo.setToolTip(
             "config/driver_targets/<名>.yaml：声明每个驱动在各 OS 键上装哪个版本；"
             "首项=仓库里全部驱动都装该 OS 的最高版本"
         )
-        bar.addWidget(self.driver_matrix_combo)
+        controls.addWidget(self.driver_matrix_combo)
         self._reload_matrices()
 
         self.driver_reboot_checkbox = QCheckBox("安装后重启主机")
@@ -190,24 +208,25 @@ class DriverTab(QWidget):
             "勾选：安装成功后重启主机一次，等回环后复验运行版本（运行版本必须等于目标版本）。\n"
             "不勾（默认）：只安装、不重启 —— 内核里跑的还是旧模块，再扫描仍显示旧版本。"
         )
-        bar.addWidget(self.driver_reboot_checkbox)
+        controls.addWidget(self.driver_reboot_checkbox)
 
         self.driver_upload_button = window._button(
             "上传驱动…",
             self._on_upload,
             "把本地 rpm/deb 驱动包入库：自动建目录、写 driver.yaml、重建 DRIVERS.sha256",
         )
-        bar.addWidget(self.driver_upload_button)
+        controls.addWidget(self.driver_upload_button)
 
         self.driver_scan_button = window._button(
             "① 扫描驱动状态", self._on_scan, "只读探测：不装、不传、不写硬件"
         )
-        bar.addWidget(self.driver_scan_button)
+        controls.addWidget(self.driver_scan_button)
         self.driver_install_button = window._button(
             "② 安装/升级驱动", self._on_install, "上传包 → 包管理器安装 → 模块版本校验"
         )
-        bar.addWidget(self.driver_install_button)
-        layout.addLayout(bar)
+        controls.addWidget(self.driver_install_button)
+        controls.addStretch(1)
+        layout.addLayout(controls)
 
         # 上：主表（扫描/计划/结果）；下：任务执行看板（仿固件『任务执行』页：
         # 步骤条 + 任务表 + 底部指标 + 环形图 + 事件流/命令与输出）。
@@ -269,8 +288,12 @@ class DriverTab(QWidget):
         self.driver_matrix_combo.setCurrentIndex(index if index >= 0 else 0)
         self.driver_matrix_combo.blockSignals(False)
 
-    def _common(self) -> tuple[Any, list, str, str, str] | None:
-        """取 ctx / 启用主机 / 驱动仓库 / 厂商过滤 / 目标矩阵 —— 缺一就提示并返回 None。"""
+    def _common(self) -> tuple[Any, list, str, str, str, Any] | None:
+        """取 ctx / 启用主机 / 驱动仓库 / 厂商过滤 / 目标矩阵 / 选中产品型号范围 —— 缺一就提示并返回 None。
+
+        末位 ``product_scope`` 来自「升级配置」的「产品型号」下拉（没选 = 空范围 = 不过滤），
+        与固件侧同一口径：选了型号，驱动也只针对选中的型号处理。
+        """
         window = self._window
         ctx = window._require_inventory()
         if ctx is None:
@@ -283,7 +306,66 @@ class DriverTab(QWidget):
         drivers_root = (self.drivers_root_edit.text() or "").strip() or "drivers"
         vendor = (self.driver_vendor_combo.currentText() or "").strip().lower()
         matrix_ref = str(self.driver_matrix_combo.currentData() or "")
-        return ctx, hosts, drivers_root, vendor, matrix_ref
+        scope = self._product_scope()
+        return ctx, hosts, drivers_root, vendor, matrix_ref, scope
+
+    def _product_scope(self):
+        """「升级配置」里选中的产品型号 → ``ProductScope``（没选 = 空范围 = 不过滤）。"""
+        from firmware_manager.drivers.products import ProductScope
+
+        self._bind_product_scope()
+        combo = getattr(self._window, "products_combo", None)
+        catalog = getattr(self._window, "_catalog", None)
+        keys = tuple(combo.selected_keys()) if combo is not None and catalog is not None else ()
+        if not keys:
+            return ProductScope()
+        return ProductScope.from_products(catalog.selected(keys))
+
+    def _bind_product_scope(self) -> None:
+        """把「升级配置」的型号选择连到本页签的范围提示（只连一次）。"""
+        if getattr(self, "_scope_bound", False):
+            return
+        combo = getattr(self._window, "products_combo", None)
+        signal = getattr(combo, "selection_changed", None)
+        if signal is None:
+            return
+        signal.connect(self._on_products_changed)
+        self._scope_bound = True
+
+    def _on_products_changed(self, *_keys: Any) -> None:
+        """型号选择变了 → 刷新范围提示（「升级配置」区在产品型号下拉建好后才连得上）。"""
+        self._refresh_scope_label()
+
+    def _refresh_scope_label(self) -> None:
+        label = getattr(self, "driver_scope_label", None)
+        if label is not None:
+            label.setText(self._product_scope().describe())
+
+    def _drivers_root_path(self):
+        """「驱动仓库」输入框 → 绝对路径（相对路径按当前工作目录解析，与扫描同一口径）。"""
+        raw = (self.drivers_root_edit.text() or "").strip() or "drivers"
+        target = Path(raw).expanduser()
+        if not target.is_absolute():
+            target = Path.cwd() / target
+        return target
+
+    def _open_drivers_root(self) -> None:
+        """在文件管理器里打开当前驱动仓库目录（看当前所在的所有驱动）。
+
+        与「① 扫描驱动状态」读的是同一个目录（同一次解析），所以点开看到的就是
+        即将被扫描/安装的驱动；目录不存在时只提示，不偷偷建一个空目录 —— 那会让人
+        以为驱动都在，实际一个都没有（仓库根不存在等于「① 扫描」会报仓库不可用）。
+        """
+        target = self._drivers_root_path()
+        if not target.is_dir():
+            self._window._warn(f"驱动仓库目录不存在：{target}")
+            return
+        self._window._open_dir(target)
+
+    def showEvent(self, event: Any) -> None:  # pragma: no cover - Qt 事件
+        """页签被切到时刷新范围提示（型号可能在别处被改过）。"""
+        super().showEvent(event)
+        self._refresh_scope_label()
 
     def _start(self, worker) -> None:
         """先在本线程把驱动模块导完（并发首次导入会触发导入锁死锁），再交给主窗口起线程。"""
@@ -291,6 +373,7 @@ class DriverTab(QWidget):
             executor,
             planner,
             probe,
+            products,
             repository,
             service,
             targets,
@@ -322,7 +405,7 @@ class DriverTab(QWidget):
         common = self._common()
         if common is None:
             return
-        ctx, hosts, drivers_root, vendor, matrix_ref = common
+        ctx, hosts, drivers_root, vendor, matrix_ref, scope = common
         self._reset_progress_board("扫描为只读操作，不产生安装进度")
         self.board.set_metrics(parallel=self._parallel(), reboot="—")
         self._start(
@@ -333,6 +416,7 @@ class DriverTab(QWidget):
                 vendor=vendor or None,
                 mode="scan",
                 matrix_ref=matrix_ref,
+                product_scope=scope,
             )
         )
 
@@ -342,7 +426,7 @@ class DriverTab(QWidget):
         common = self._common()
         if common is None:
             return
-        ctx, hosts, drivers_root, vendor, matrix_ref = common
+        ctx, hosts, drivers_root, vendor, matrix_ref, scope = common
         reboot = bool(self.driver_reboot_checkbox.isChecked())
         reboot_note = (
             "已勾选「安装后重启主机」：有驱动装成的主机会重启一次（约 1~5 分钟），\n"
@@ -350,11 +434,13 @@ class DriverTab(QWidget):
             if reboot
             else "安装后需要重启主机才能加载新模块（当前未勾选「安装后重启主机」，本工具不会重启）。\n"
         )
+        scope_note = f"，{scope.describe()}" if scope.active else ""
         answer = QMessageBox.question(
             self,
             "安装/升级驱动",
             f"将对 {len(hosts)} 台已启用主机执行安装/升级"
-            f"（范围：{matrix_ref or '仓库全量 latest'}{'，厂商 ' + vendor if vendor else ''}）。\n"
+            f"（范围：{matrix_ref or '仓库全量 latest'}{'，厂商 ' + vendor if vendor else ''}"
+            f"{scope_note}）。\n"
             f"{reboot_note}\n继续？",
         )
         if answer != QMessageBox.StandardButton.Yes:
@@ -370,6 +456,7 @@ class DriverTab(QWidget):
                 mode="install",
                 matrix_ref=matrix_ref,
                 reboot=reboot,
+                product_scope=scope,
             )
         )
 
@@ -593,7 +680,7 @@ class DriverTab(QWidget):
             )
         vendors = payload.get("vendors") or []
         if vendors:
-            current = self.driver_vendor_combo.currentText().strip().lower()
+            previous = self.driver_vendor_combo.currentText()
             existing = {
                 self.driver_vendor_combo.itemText(i)
                 for i in range(self.driver_vendor_combo.count())
@@ -601,10 +688,11 @@ class DriverTab(QWidget):
             for name in vendors:
                 if name and name not in existing:
                     self.driver_vendor_combo.addItem(name)
-            if current:
-                self.driver_vendor_combo.setCurrentText(current)
-            elif self.driver_vendor_combo.count():
-                self.driver_vendor_combo.setCurrentIndex(0)
+            # 只把扫到的厂商补进下拉**选项**，绝不替用户改「厂商」输入框 ——
+            # 空的可编辑 QComboBox 一旦 addItem 会被 Qt 自动选中第 0 项，
+            # 界面就会显示成一个**本次扫描并没有用过**的厂商筛选（表里还有另一个厂商的行，对不上账）。
+            if self.driver_vendor_combo.currentText() != previous:
+                self.driver_vendor_combo.setCurrentText(previous)
         self._broadcast(str(payload.get("summary") or "完成"))
         job_id = str(payload.get("job_id") or "")
         if job_id:

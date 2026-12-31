@@ -22,7 +22,9 @@ class DriverWorker(_BaseWorker):
 
     * ``vendor``：可选过滤（``None`` = 矩阵里的全部厂商）；
     * ``matrix_ref``：目标矩阵名或路径，空 = 仓库全量 latest；
-    * ``reboot``：安装成功后重启主机并复验运行版本（默认 ``False`` = 不重启）。
+    * ``reboot``：安装成功后重启主机并复验运行版本（默认 ``False`` = 不重启）；
+    * ``product_scope``：升级配置里选中的产品型号范围（``ProductScope``；空 = 不过滤，
+      只保留这些型号所属厂商的驱动，且主机上必须真有选中型号的卡）。
 
     决策全部走 :func:`firmware_manager.drivers.planner.plan_entry`（与 CLI 同一张表）；
     本 Worker 只做参数透传与把结果整理成界面行。
@@ -50,6 +52,7 @@ class DriverWorker(_BaseWorker):
         mode: str = "scan",
         matrix_ref: str = "",
         reboot: bool = False,
+        product_scope=None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -60,6 +63,8 @@ class DriverWorker(_BaseWorker):
         self._mode = mode
         self._matrix_ref = matrix_ref
         self._reboot = bool(reboot)
+        # 升级配置里选中的产品型号范围（``ProductScope``；``None``/空 = 不过滤）。
+        self._product_scope = product_scope
 
     def run(self) -> None:
         from socket import gethostname
@@ -99,6 +104,7 @@ class DriverWorker(_BaseWorker):
                     repo,
                     matrix_ref=self._matrix_ref,
                     vendors=(self._vendor,) if self._vendor else (),
+                    product_scope=self._product_scope,
                 )
             except DriverTargetsError as exc:
                 # 矩阵不合法 = 整份拒用（不碰主机安装），但仍探测主机侧给事实。
@@ -112,20 +118,52 @@ class DriverWorker(_BaseWorker):
                     "repo_problem": f"目标矩阵不可用：{exc}",
                 }
             modules = modules_for_specs(repo, matrix.specs)
-            self.progress.emit(f"探测 {len(self._hosts)} 台主机（模块：{'、'.join(modules)}）…")
+            from firmware_manager.drivers.planner import (
+                narrow_hosts,
+                plan_matrix,
+                prescreen_hosts,
+            )
+            from firmware_manager.drivers.service import pci_ids_by_host
+
+            # 选了产品型号：先用设备台账预筛 —— 台账里明明没有该型号卡的主机不再开 SSH
+            # （否则「扫描 1 台」背后其实把全部已启用主机都探了一遍）；台账判不了照旧探。
+            scope_active = self._product_scope is not None and self._product_scope.active
+            device_pci = (
+                pci_ids_by_host(self._hosts, self._ctx.repo.devices_of) if scope_active else {}
+            )
+            probe_targets, prescreened = prescreen_hosts(
+                self._hosts, device_pci, self._product_scope
+            )
+            if prescreened:
+                self.progress.emit(
+                    f"按设备台账排除 {len(prescreened)} 台没有该型号卡的主机（未探测）："
+                    f"{'、'.join(prescreened)}"
+                )
+            self.progress.emit(f"探测 {len(probe_targets)} 台主机（模块：{'、'.join(modules)}）…")
             self.driver_phase.emit(1)
             probes = probe_hosts(
-                self._hosts,
+                probe_targets,
                 modules=modules,
                 settings=self._ctx.settings,
                 package_names=package_names_for_specs(repo, matrix.specs, modules),
             )
             self.driver_phase.emit(2)
-            from firmware_manager.drivers.planner import plan_matrix
 
-            pci_by = pci_by_host(self._hosts, matrix.vendors(), self._ctx.repo.devices_of)
+            # 选了产品型号：探测后按真机 PCI 表复核，确定没有该型号卡的主机不进表。
+            hosts, dropped_hosts = narrow_hosts(probe_targets, probes, self._product_scope)
+            if dropped_hosts:
+                self.progress.emit(
+                    f"按选中的产品型号排除 {len(dropped_hosts)} 台没有该型号卡的主机："
+                    f"{'、'.join(dropped_hosts)}"
+                )
+            pci_by = pci_by_host(hosts, matrix.vendors(), self._ctx.repo.devices_of)
             entries = plan_matrix(
-                self._hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
+                hosts,
+                specs=matrix.specs,
+                repository=repo,
+                probes=probes,
+                pci_by=pci_by,
+                product_scope=self._product_scope,
             )
             return {"vendors": list(matrix.vendors()), "entries": entries}
 

@@ -161,8 +161,59 @@ if page is not None:
         "preview": dlg.preview.text(),
         "cards": dlg._cards_container.count(),
     }}
+scope = {{"default": "", "after_select": "", "after_clear": "", "label": "", "items": 0}}
+if page is not None:
+    scope_label = getattr(page, "driver_scope_label", None)
+    scope["default"] = scope_label.text() if scope_label is not None else "<missing>"
+    items = w.products_combo.items()
+    scope["items"] = len(items)
+    if items:
+        page._product_scope()  # 切到本页签时就是这样与「升级配置」的型号下拉连上的
+        w.products_combo.set_selected([items[0][0]])
+        scope["after_select"] = scope_label.text()
+        scope["label"] = items[0][1]
+        w.products_combo.clear_selection()
+        scope["after_clear"] = scope_label.text()
+# 窗口必须能被左右拖窄：驱动页签曾把整窗最小宽度顶到 2100px（1920 屏都拖不动）。
+window_min_width = w.minimumSizeHint().width()
+vendor_probe = {{}}
+if page is not None:
+    page.driver_vendor_combo.setCurrentText("")
+    page._on_done({{"ok": True, "rows": [], "vendors": ["linkdata", "stars"], "summary": "扫描完成"}})
+    vendor_probe["after_scan_empty"] = page.driver_vendor_combo.currentText()
+    vendor_probe["items"] = [
+        page.driver_vendor_combo.itemText(i) for i in range(page.driver_vendor_combo.count())
+    ]
+    page.driver_vendor_combo.setCurrentText("stars")
+    page._on_done({{"ok": True, "rows": [], "vendors": ["linkdata", "stars"], "summary": "扫描完成"}})
+    vendor_probe["after_scan_typed"] = page.driver_vendor_combo.currentText()
+# 「打开驱动目录」按钮：点开的就是「驱动仓库」输入框当前解析出的那个目录；
+# 目录不存在只提示，不偷偷建空目录。
+open_dir_probe = {{"opened": [], "warned": [], "missing_wopened": []}}
+if page is not None:
+    import tempfile
+    from pathlib import Path
+    opened = []
+    warned = []
+    page._window._open_dir = lambda p: opened.append(str(p))
+    page._window._warn = lambda t: warned.append(str(t))
+    real_dir = tempfile.mkdtemp(prefix="drv-open-")
+    page.drivers_root_edit.setText(real_dir)
+    page._open_drivers_root()
+    open_dir_probe["opened"] = list(opened)
+    open_dir_probe["real_dir"] = str(Path(real_dir).resolve())
+    missing_dir = str(Path(real_dir) / "nope-not-there")
+    page.drivers_root_edit.setText(missing_dir)
+    page._open_drivers_root()
+    open_dir_probe["missing_opened"] = list(opened)
+    open_dir_probe["warned"] = list(warned)
+    open_dir_probe["missing_dir"] = missing_dir
 print({_MARK!r} + json.dumps({{
     "tabs": tabs,
+    "scope": scope,
+    "vendor_probe": vendor_probe,
+    "open_dir": open_dir_probe,
+    "window_min_width": window_min_width,
     "has_page": page is not None,
     "buttons": buttons,
     "headers": headers,
@@ -244,6 +295,46 @@ def test_driver_worker_accepts_reboot_flag() -> None:
     params = inspect.signature(DriverWorker.__init__).parameters
     assert "reboot" in params
     assert params["reboot"].default is False
+
+
+def test_driver_tab_scope_label_follows_product_selection(driver_ui: dict) -> None:
+    """范围提示行跟随「升级配置」的产品型号下拉：没选 = 不过滤，选了就点出选中的型号。"""
+    scope = driver_ui["scope"]
+    assert scope["default"] == "未选产品型号（处理全部型号）"
+    assert scope["items"] > 0
+    assert scope["after_select"].startswith("已选产品型号：")
+    assert scope["label"] in scope["after_select"]
+    assert scope["after_clear"] == "未选产品型号（处理全部型号）"
+
+
+def test_window_can_be_narrowed_horizontally(driver_ui: dict) -> None:
+    """整窗最小宽度不能被某个页签顶死（驱动页签曾把 minimumSize 撑到 2100px，窗口拖不窄）。"""
+    assert driver_ui["window_min_width"] <= 1500
+
+
+def test_scan_does_not_autofill_the_vendor_input(driver_ui: dict) -> None:
+    """扫描完只把厂商补进下拉**选项**，不许替用户改「厂商」输入框。
+
+    旧实现给空的可编辑 QComboBox 加 item 后会被 Qt 自动选中第 0 项（或直接 setCurrentIndex(0)），
+    界面就显示成一个**本次扫描根本没生效**的厂商筛选 —— 表里却还有另一厂商的行，对不上账。
+    """
+    probe = driver_ui["vendor_probe"]
+    assert probe["after_scan_empty"] == ""
+    assert {"linkdata", "stars"} <= set(probe["items"])
+    assert probe["after_scan_typed"] == "stars"
+
+
+def test_open_drivers_dir_button_opens_the_configured_repo(driver_ui: dict) -> None:
+    """「打开驱动目录」打开的正是「驱动仓库」输入框当前解析出的目录；不存在只提示、不偷偷建空目录。"""
+    joined = " | ".join(driver_ui["buttons"])
+    assert "打开驱动目录" in joined
+    probe = driver_ui["open_dir"]
+    assert probe["opened"] == [probe["real_dir"]]
+    # 目录不存在时不能再调 _open_dir（否则打开的是父目录/无反应），只给一句明确提示
+    assert probe["missing_opened"] == [probe["real_dir"]]
+    assert len(probe["warned"]) == 1
+    assert "驱动仓库目录不存在" in probe["warned"][0]
+    assert probe["missing_dir"] in probe["warned"][0]
 
 
 def test_driver_worker_is_exported() -> None:
