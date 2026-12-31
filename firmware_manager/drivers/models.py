@@ -60,6 +60,8 @@ class DriverCode(StrEnum):
     PACKAGE_FORMAT_MISMATCH = "PACKAGE_FORMAT_MISMATCH"
     CARD_STATE_UNKNOWN = "CARD_STATE_UNKNOWN"
     CARD_NOT_PRESENT = "CARD_NOT_PRESENT"
+    #: 主机上没有**选中的产品型号**的卡（驱动支持该卡，只是本次没选它）。
+    CARD_NOT_SELECTED = "CARD_NOT_SELECTED"
     PACKAGE_SHA256_MISMATCH = "PACKAGE_SHA256_MISMATCH"
     UPLOAD_FAILED = "UPLOAD_FAILED"
     BOOT_STATE_UNKNOWN = "BOOT_STATE_UNKNOWN"
@@ -82,6 +84,7 @@ DRIVER_CODE_LABELS: Final[dict[DriverCode, str]] = {
     DriverCode.PACKAGE_FORMAT_MISMATCH: "包格式与目标机包管理器不符",
     DriverCode.CARD_STATE_UNKNOWN: "读不到目标机 PCI 设备表（按不安全处理）",
     DriverCode.CARD_NOT_PRESENT: "该主机上没有该驱动支持的产品卡",
+    DriverCode.CARD_NOT_SELECTED: "该主机上没有选中的产品型号的卡",
     DriverCode.PACKAGE_SHA256_MISMATCH: "驱动包哈希不符",
     DriverCode.UPLOAD_FAILED: "驱动包上传失败",
     DriverCode.BOOT_STATE_UNKNOWN: "无法确认启动盘归属（按不安全处理）",

@@ -16,11 +16,15 @@
 
 范围由**驱动目标矩阵**决定（``--matrix``，缺省 = 仓库全量 latest）：矩阵里每个
 ``vendor/module`` 在各 OS 键上钉哪个版本，计划就按它走；``-v`` 只是过滤。
+``--product``（可多次）把范围再收窄到「升级配置里选中的产品型号」：只保留这些型号所属
+厂商的驱动，且主机上必须真有选中型号的卡（按 PCI 身份比，否则阻断 ``CARD_NOT_SELECTED``）；
+不给 ``--product`` = 不过滤（与旧行为一致）。
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from socket import gethostname
 
@@ -28,13 +32,15 @@ import click
 
 from ..constants import EXIT_ERROR, EXIT_OK
 from ..drivers.models import DRIVER_CODE_LABELS
-from ..drivers.planner import DriverPlanEntry, plan_matrix
+from ..drivers.planner import DriverPlanEntry, narrow_hosts, plan_matrix, prescreen_hosts
+from ..drivers.products import ProductScope
 from ..drivers.repository import DriverRepository
 from ..drivers.service import (
     modules_for_specs,
     new_driver_job_id,
     package_names_for_specs,
     pci_by_host,
+    pci_ids_by_host,
     probe_hosts,
 )
 from ..drivers.targets import DEFAULT_TARGETS_DIR, DriverTargetsError, build_scope
@@ -49,6 +55,7 @@ from .common import (
     settings_option,
 )
 from .context import build_context, workspace_option
+from .products import catalog_of, product_option, resolve_products
 
 _COLUMNS: tuple[str, ...] = (
     "主机",
@@ -78,6 +85,29 @@ matrix_option = click.option(
     show_default=False,
     help="驱动目标矩阵（名字=config/driver_targets/<名>.yaml，或直接给路径）；缺省=仓库全量 latest",
 )
+
+
+def _product_scope(ctx, keys: tuple[str, ...]) -> ProductScope:
+    """``--product`` → :class:`ProductScope`（空 = 不过滤；未知/停用键直接报错，与固件侧同口径）。"""
+    if not tuple(key for key in keys if str(key or "").strip()):
+        return ProductScope()
+    return ProductScope.from_products(resolve_products(catalog_of(ctx), keys, flag="--product"))
+
+
+def _echo_scope_note(
+    scope: ProductScope, *, dropped: Sequence[str] = (), output_format: str = "table"
+) -> None:
+    """把本次「选中产品型号范围」先说清（没选型号时不打，输出与旧版一致）。
+
+    被排除的主机（没有选中型号的卡）也点名 —— 否则「怎么少了几台主机」没法对账。
+    ``--format json`` 时走 stderr —— stdout 只能是 JSON。
+    """
+    if not scope.active:
+        return
+    note = scope.describe()
+    if dropped:
+        note += f"；已排除 {len(dropped)} 台没有该型号卡的主机（{'、'.join(dropped)}）"
+    click.echo(f"范围：{note}", err=output_format.lower() == "json")
 
 
 def _repository(root: Path) -> DriverRepository:
@@ -231,6 +261,7 @@ def _report_repo_unavailable(
 @click.option(
     "-v", "--vendor", "vendors", multiple=True, help="只看这些厂商（缺省=仓库里全部厂商）"
 )
+@product_option
 @format_option
 @workspace_option
 @settings_option
@@ -241,6 +272,7 @@ def driver_scan(
     host_file: Path | None,
     matrix_ref: str,
     vendors: tuple[str, ...],
+    product_keys: tuple[str, ...],
     output_format: str,
     workspace: Path | None,
     settings_file: Path,
@@ -251,6 +283,7 @@ def driver_scan(
     reject_mutually_exclusive(hosts=hosts, host_file=host_file)
 
     ctx = build_context(settings_file, workspace=workspace)
+    scope = _product_scope(ctx, product_keys)
     document = ctx.inventory(inventory)
     selected = load_selected_hosts(host_file, hosts)
     target_hosts = ctx.hosts_of(document, selected=selected)
@@ -273,21 +306,36 @@ def driver_scan(
 
     try:
         matrix = build_scope(
-            repo, matrix_ref=matrix_ref, vendors=vendors, targets_dir=DEFAULT_TARGETS_DIR
+            repo,
+            matrix_ref=matrix_ref,
+            vendors=vendors,
+            targets_dir=DEFAULT_TARGETS_DIR,
+            product_scope=scope,
         )
     except DriverTargetsError as exc:
         raise click.ClickException(str(exc)) from exc
     modules = modules_for_specs(repo, matrix.specs)
+    # 选了产品型号：先用设备台账预筛（台账里明明没有该型号卡的主机不再开 SSH），
+    # 探不到的照旧探；探测完再由 narrow_hosts 用真机 PCI 表复核。
+    device_pci = pci_ids_by_host(target_hosts, ctx.repo.devices_of) if scope.active else {}
+    probe_targets, prescreened = prescreen_hosts(target_hosts, device_pci, scope)
     probes = probe_hosts(
-        target_hosts,
+        probe_targets,
         modules=modules,
         settings=ctx.settings,
         package_names=package_names_for_specs(repo, matrix.specs, modules),
     )
-    pci_by = pci_by_host(target_hosts, matrix.vendors(), ctx.repo.devices_of)
+    in_scope, dropped_hosts = narrow_hosts(probe_targets, probes, scope)
+    pci_by = pci_by_host(in_scope, matrix.vendors(), ctx.repo.devices_of)
     entries = plan_matrix(
-        target_hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
+        in_scope,
+        specs=matrix.specs,
+        repository=repo,
+        probes=probes,
+        pci_by=pci_by,
+        product_scope=scope,
     )
+    _echo_scope_note(scope, dropped=prescreened + dropped_hosts, output_format=output_format)
     _print_plan(entries, probes, output_format=output_format)
     _print_summary(entries, output_format=output_format)
 
@@ -304,6 +352,7 @@ def driver_scan(
 @click.option(
     "-v", "--vendor", "vendors", multiple=True, help="只处理这些厂商（缺省=矩阵里的全部厂商）"
 )
+@product_option
 @click.option("--dry-run", is_flag=True, help="只出计划（探针 + 决策），不上传、不安装")
 @click.option(
     "--reboot",
@@ -321,6 +370,7 @@ def driver_install(
     host_file: Path | None,
     matrix_ref: str,
     vendors: tuple[str, ...],
+    product_keys: tuple[str, ...],
     dry_run: bool,
     reboot: bool,
     yes: bool,
@@ -334,6 +384,7 @@ def driver_install(
     reject_mutually_exclusive(hosts=hosts, host_file=host_file)
 
     ctx = build_context(settings_file, workspace=workspace)
+    scope = _product_scope(ctx, product_keys)
     document = ctx.inventory(inventory)
     selected = load_selected_hosts(host_file, hosts)
     target_hosts = ctx.hosts_of(document, selected=selected)
@@ -341,22 +392,37 @@ def driver_install(
 
     try:
         matrix = build_scope(
-            repo, matrix_ref=matrix_ref, vendors=vendors, targets_dir=DEFAULT_TARGETS_DIR
+            repo,
+            matrix_ref=matrix_ref,
+            vendors=vendors,
+            targets_dir=DEFAULT_TARGETS_DIR,
+            product_scope=scope,
         )
     except DriverTargetsError as exc:
         raise click.ClickException(str(exc)) from exc
     modules = modules_for_specs(repo, matrix.specs)
+    # 选了产品型号：先用设备台账预筛（台账里明明没有该型号卡的主机不再开 SSH），
+    # 探不到的照旧探；探测完再由 narrow_hosts 用真机 PCI 表复核。
+    device_pci = pci_ids_by_host(target_hosts, ctx.repo.devices_of) if scope.active else {}
+    probe_targets, prescreened = prescreen_hosts(target_hosts, device_pci, scope)
     probes = probe_hosts(
-        target_hosts,
+        probe_targets,
         modules=modules,
         settings=ctx.settings,
         package_names=package_names_for_specs(repo, matrix.specs, modules),
     )
-    pci_by = pci_by_host(target_hosts, matrix.vendors(), ctx.repo.devices_of)
+    in_scope, dropped_hosts = narrow_hosts(probe_targets, probes, scope)
+    pci_by = pci_by_host(in_scope, matrix.vendors(), ctx.repo.devices_of)
     entries = plan_matrix(
-        target_hosts, specs=matrix.specs, repository=repo, probes=probes, pci_by=pci_by
+        in_scope,
+        specs=matrix.specs,
+        repository=repo,
+        probes=probes,
+        pci_by=pci_by,
+        product_scope=scope,
     )
 
+    _echo_scope_note(scope, dropped=prescreened + dropped_hosts, output_format=output_format)
     _print_plan(entries, probes, output_format=output_format)
     _print_summary(entries, output_format=output_format)
 
@@ -372,10 +438,11 @@ def driver_install(
     if not yes:
         drivers = ", ".join(spec.driver_key for spec in matrix.specs)
         host_count = len({e.host_id for e in installable})
+        scope_note = f"，{scope.describe()}" if scope.active else ""
         reboot_note = "，安装成功后将重启主机并复验运行版本" if reboot else ""
         click.confirm(
             f"将在 {host_count} 台主机上执行 {len(installable)} 个驱动任务"
-            f"（{drivers}{reboot_note}），继续？",
+            f"（{drivers}{scope_note}{reboot_note}），继续？",
             abort=True,
         )
 

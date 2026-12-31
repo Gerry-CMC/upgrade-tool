@@ -453,9 +453,7 @@ def test_install_reboot_flag_is_passed_to_executor(
             )
             for e in entries
         )
-        return DriverJobResult(
-            job_id=str(kwargs["job_id"]), vendors=("linkdata",), tasks=tasks
-        )
+        return DriverJobResult(job_id=str(kwargs["job_id"]), vendors=("linkdata",), tasks=tasks)
 
     monkeypatch.setattr(executor_module, "run_driver_job", _fake_run_driver_job)
     for extra, expected in (([], False), (["--reboot"], True)):
@@ -521,12 +519,18 @@ def test_driver_upload_accepts_multiple_packages_with_guessed_os_key(tmp_path: P
     base = root / "linkdata" / "ps3stor"
     assert (base / "el8-x86_64" / "1.2.3" / "driver.yaml").is_file()
     assert (base / "el9-x86_64" / "1.2.3" / "driver.yaml").is_file()
+
+
 def test_driver_upload_dir_scans_vendor_release_tree(tmp_path: Path) -> None:
     """``--dir`` 扫描厂商发布目录：只收 rpm/deb、每包各推模块、跳过项打到 stderr。"""
     src = tmp_path / "Drivers"
     (src / "X86_64" / "Linux" / "Kylin").mkdir(parents=True)
-    (src / "X86_64" / "Linux" / "Kylin" / "sxe2-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(b"A")
-    (src / "X86_64" / "Linux" / "Kylin" / "sxe2rdma-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(b"B")
+    (src / "X86_64" / "Linux" / "Kylin" / "sxe2-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm").write_bytes(
+        b"A"
+    )
+    (
+        src / "X86_64" / "Linux" / "Kylin" / "sxe2rdma-1.1.3.0_Kylin_v10_sp3_2403-x86_64.rpm"
+    ).write_bytes(b"B")
     (src / "X86_64" / "Linux" / "Kylin" / "sxe2.exe").write_bytes(b"C")
     (src / "X86_64" / "Linux" / "Kylin" / "notes.md5").write_text("deadbeef")
     root = tmp_path / "drivers"
@@ -549,8 +553,270 @@ def test_driver_upload_dir_rejects_fixed_os_key_and_version(tmp_path: Path) -> N
     for extra_args in (["--os-key", "el8-x86_64"], ["--version", "1.2.3"]):
         result = CliRunner().invoke(
             cli,
-            ["driver", "upload", "--drivers", str(root), "--dir", str(src), "--vendor", "Linkdata", *extra_args],
+            [
+                "driver",
+                "upload",
+                "--drivers",
+                str(root),
+                "--dir",
+                str(src),
+                "--vendor",
+                "Linkdata",
+                *extra_args,
+            ],
         )
         assert result.exit_code != 0
         assert "--os-key" in result.output or "--version" in result.output
     assert not list(root.rglob("driver.yaml"))
+
+
+# ---------------------------------------------------------------------- #
+# --product：按「升级配置里选中的产品型号」收窄驱动范围（空 = 不过滤）
+# ---------------------------------------------------------------------- #
+def _real_catalog():
+    from firmware_manager.catalog import load_catalog
+
+    path = Path(__file__).resolve().parent.parent / "config" / "products.yaml"
+    return load_catalog(path)
+
+
+def _linkdata_product():
+    return next(
+        item
+        for item in _real_catalog().enabled_products
+        if item.vendor.strip().lower() == "linkdata" and item.pci_ids
+    )
+
+
+def _probe_with_pci(pci_ids: tuple[str, ...]) -> HostProbe:
+    return HostProbe(
+        host_id="srv-001",
+        os_id="rhel",
+        os_version="8",
+        arch="x86_64",
+        kernel="4.18.0",
+        pkg_manager="rpm",
+        module_versions={"ps3stor": "2.0.0.90"},
+        module_loaded={"ps3stor": False},
+        boot_bdfs=("0000:00:1f.2",),
+        boot_state_known=True,
+        pci_ids=pci_ids,
+        pci_state_known=bool(pci_ids),
+    )
+
+
+def test_scan_product_scope_limits_to_selected_model_vendor(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, drivers_root = ctx_and_repo
+    _add_package(drivers_root, vendor="broadcom", module="mpt3sas", version="45.0.0.1")
+    write_driver_index(drivers_root)
+    product = _linkdata_product()
+    monkeypatch.setattr(driver_cli, "catalog_of", lambda _ctx: _real_catalog())
+    monkeypatch.setattr(
+        driver_cli, "probe_hosts", lambda *a, **kw: {"srv-001": _probe_with_pci(product.pci_ids)}
+    )
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--product",
+            product.key,
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert {row["vendor"] for row in payload} == {"linkdata"}
+    assert payload[0]["action"] == "INSTALL"
+    assert f"已选产品型号：{product.label}" in result.stderr
+
+
+def test_scan_product_scope_excludes_host_without_selected_card(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """选了产品型号：主机上确定没有该型号的卡 → **整台主机不列出**（不再是一行 SKIP）。"""
+    _, drivers_root = ctx_and_repo
+    product = _linkdata_product()
+    monkeypatch.setattr(driver_cli, "catalog_of", lambda _ctx: _real_catalog())
+    monkeypatch.setattr(
+        driver_cli,
+        "probe_hosts",
+        lambda *a, **kw: {"srv-001": _probe_with_pci(("8086:1234:8086:0001",))},
+    )
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--product",
+            product.key,
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == []
+    assert "已排除 1 台没有该型号卡的主机（srv-001）" in result.stderr
+
+
+def test_scan_product_scope_lists_only_hosts_with_selected_card(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx, drivers_root = ctx_and_repo
+    product = _linkdata_product()
+    ctx._hosts = [_host("srv-001"), _host("srv-002")]
+    monkeypatch.setattr(driver_cli, "catalog_of", lambda _ctx: _real_catalog())
+    monkeypatch.setattr(
+        driver_cli,
+        "probe_hosts",
+        lambda *a, **kw: {
+            "srv-001": _probe_with_pci(product.pci_ids),
+            "srv-002": _probe_with_pci(("8086:1234:8086:0001",)),
+        },
+    )
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--product",
+            product.key,
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert [row["host_id"] for row in payload] == ["srv-001"]
+    assert "srv-002" in result.stderr
+
+
+def test_scan_unknown_product_key_fails_before_touching_hosts(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, drivers_root = ctx_and_repo
+    monkeypatch.setattr(driver_cli, "catalog_of", lambda _ctx: _real_catalog())
+
+    def _boom(*args: object, **kwargs: object) -> dict:
+        msg = "未知产品型号时不应该去连主机"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(driver_cli, "probe_hosts", _boom)
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--product",
+            "nosuch::model",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "不受支持" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_install_confirm_mentions_selected_models(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, drivers_root = ctx_and_repo
+    product = _linkdata_product()
+    monkeypatch.setattr(driver_cli, "catalog_of", lambda _ctx: _real_catalog())
+    monkeypatch.setattr(
+        driver_cli, "probe_hosts", lambda *a, **kw: {"srv-001": _probe_with_pci(product.pci_ids)}
+    )
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "install",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--product",
+            product.key,
+        ],
+        input="n\n",
+    )
+    assert result.exit_code != 0
+    assert f"已选产品型号：{product.label}" in result.output
+
+
+def test_driver_scan_and_install_help_mention_product_option() -> None:
+    for command in ("scan", "install"):
+        result = CliRunner().invoke(cli, ["driver", command, "--help"])
+        assert result.exit_code == 0
+        assert "--product" in result.output
+
+
+def _device_with_pci(host_id: str, pci_id: str) -> Device:
+    """``1ff2:20a1:1ff2:0a11`` / ``1000:10e2`` → Device 行（设备台账里就是这么存的）。"""
+    parts = pci_id.split(":")
+    kwargs = {"pci_vendor_id": parts[0], "pci_device_id": parts[1]}
+    if len(parts) == 4:
+        kwargs["subsystem_vendor_id"] = parts[2]
+        kwargs["subsystem_device_id"] = parts[3]
+    return Device(host_id=host_id, device_type=DeviceType.HBA, serial=f"SN-{pci_id}", **kwargs)
+
+
+def test_scan_product_scope_prescreens_by_ledger_and_skips_ssh(
+    ctx_and_repo: tuple[_FakeCtx, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """选了产品型号：设备台账里没有该型号卡的主机**连探都不探**（日志里只探 1 台）。"""
+    ctx, drivers_root = ctx_and_repo
+    product = _linkdata_product()
+    ctx._hosts = [_host("srv-001"), _host("srv-002")]
+    ctx.repo = _FakeRepo(
+        [
+            _device_with_pci("srv-001", product.pci_ids[0]),
+            _device_with_pci("srv-002", "1ff2:30a2:1ff2:0b21"),
+        ]
+    )
+    probed: list[str] = []
+
+    def _probe_hosts(hosts, **_kwargs):
+        probed.extend(host.id for host in hosts)
+        return {"srv-001": _probe_with_pci(product.pci_ids)}
+
+    monkeypatch.setattr(driver_cli, "catalog_of", lambda _ctx: _real_catalog())
+    monkeypatch.setattr(driver_cli, "probe_hosts", _probe_hosts)
+    result = CliRunner().invoke(
+        cli,
+        [
+            "driver",
+            "scan",
+            "-i",
+            "inventory.yaml",
+            "--drivers",
+            str(drivers_root),
+            "--product",
+            product.key,
+            "--format",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert probed == ["srv-001"]
+    payload = json.loads(result.stdout)
+    assert [row["host_id"] for row in payload] == ["srv-001"]
+    assert "已排除 1 台没有该型号卡的主机（srv-002）" in result.stderr

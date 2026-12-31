@@ -106,6 +106,7 @@ def test_driver_code_is_a_closed_set() -> None:
         "PERM_DENIED",
         "CARD_STATE_UNKNOWN",
         "CARD_NOT_PRESENT",
+        "CARD_NOT_SELECTED",
     ):
         assert expected in names
 

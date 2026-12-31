@@ -27,6 +27,7 @@ from ..versioning import version_compare
 from .models import DRIVER_CODE_LABELS, DriverCode, DriverManifest
 from .pci import pci_matches
 from .probe import HostProbe
+from .products import ProductScope
 from .repository import DriverRepository
 
 if TYPE_CHECKING:  # pragma: no cover - 仅类型
@@ -112,9 +113,21 @@ def _card_block(
     vendor_key: str,
     module: str,
     os_key: str,
+    product_scope: ProductScope | None = None,
 ) -> DriverPlanEntry | None:
-    """产品卡是否在位。清单没声明 ``pci_ids`` = 不限卡（旧清单行为不变）。"""
-    if not manifest.pci_ids:
+    """产品卡是否在位。
+
+    两道独立判据（都按主机 PCI 设备表比，等价于取交集，且各自保留自己的声明精度）：
+
+    1. 清单 ``pci_ids``（驱动自己支持哪些卡；空 = 不限卡，旧清单行为不变）→ ``CARD_NOT_PRESENT``；
+    2. 选中产品型号的 ``pci_ids``（本次只处理哪些型号；空 = 未按型号收窄）→ ``CARD_NOT_SELECTED``。
+
+    不能只拿「选中型号的并集」去比主机：那样会把只支持 X 型号的驱动装到同厂 Y 型号的主机上。
+    选中型号没登记 ``pci_ids`` 时第 2 道判据缺席，退化成只按清单判（厂商级收窄仍生效）。
+    """
+    declared = tuple(manifest.pci_ids)
+    selected = product_scope.pci_ids_for(vendor_key) if product_scope is not None else ()
+    if not declared and not selected:
         return None
     if not probe.pci_state_known:
         return _skip(
@@ -125,14 +138,27 @@ def _card_block(
             "读不到目标机 PCI 设备表（/sys/bus/pci/devices），无法确认产品卡是否在位",
             os_key=os_key,
         )
-    if not pci_matches(manifest.pci_ids, probe.pci_ids):
+    if declared and not pci_matches(declared, probe.pci_ids):
         return _skip(
             host_id,
             vendor_key,
             module,
             DriverCode.CARD_NOT_PRESENT,
             f"该主机上没有 {vendor_key}/{manifest.module} 支持的卡"
-            f"（声明 PCI：{', '.join(manifest.pci_ids)}）",
+            f"（声明 PCI：{', '.join(declared)}）",
+            os_key=os_key,
+        )
+    if selected and not pci_matches(selected, probe.pci_ids):
+        labels = "、".join(
+            item.label for item in (product_scope.for_vendor(vendor_key) if product_scope else ())
+        )
+        return _skip(
+            host_id,
+            vendor_key,
+            module,
+            DriverCode.CARD_NOT_SELECTED,
+            f"该主机上没有选中的产品型号（{labels}）的卡"
+            f"（选中型号声明 PCI：{', '.join(selected)}）",
             os_key=os_key,
         )
     return None
@@ -147,6 +173,7 @@ def plan_entry(
     repository: DriverRepository,
     explicit_version: str | None = None,
     host_pci: tuple[str, ...] | None = None,
+    product_scope: ProductScope | None = None,
 ) -> DriverPlanEntry:
     """一台主机 × 一个驱动（vendor + module）→ 一条 :class:`DriverPlanEntry`。
 
@@ -154,6 +181,7 @@ def plan_entry(
     与 ``probe.boot_bdfs`` 有交集即判「卡下系统」。
     ``None`` 表示**取不到**该厂商卡的位置（数据库里没有该主机的设备发现记录），
     按 fail-closed 口径阻断 —— 不能因为查不到卡就把启动盘归属检查当成通过。
+    ``product_scope`` 非空时额外要求主机上有选中产品型号的卡（见 :func:`_card_block`）。
     """
     vendor_key = (vendor or "").strip().lower()
     module_key = (module or "").strip().lower()
@@ -207,7 +235,13 @@ def plan_entry(
     pkg_ok = probe.package_installed(manifest.module, manifest.package.name)
 
     card_blocked = _card_block(
-        probe, manifest, host_id=host_id, vendor_key=vendor_key, module=module_key, os_key=os_key
+        probe,
+        manifest,
+        host_id=host_id,
+        vendor_key=vendor_key,
+        module=module_key,
+        os_key=os_key,
+        product_scope=product_scope,
     )
     if card_blocked is not None:
         return card_blocked
@@ -377,6 +411,75 @@ def _install_plan(
     )
 
 
+def prescreen_hosts(
+    hosts: Sequence[Host],
+    device_pci: Mapping[str, Sequence[str]],
+    product_scope: ProductScope | None = None,
+) -> tuple[list[Host], list[str]]:
+    """探测**之前**按「设备台账」（固件扫描入库的设备表）先筛掉明显没有选中型号卡的主机。
+
+    选了产品型号时，:func:`narrow_hosts` 要在探测之后拿真机 PCI 表才能判定 —— 于是
+    「①②」两轮都会对**全部已启用主机**开 SSH（用户看到「扫描 1 台，安装却探测 2 台」）。
+    台账里已经有该主机设备的 PCI 身份，能提前判掉的就别连了。
+
+    只在**能确定**时排除（fail-open，判不了照旧探测，交给 :func:`narrow_hosts` 用真机数据判）：
+
+    * 没选型号 / 选中的型号里有没登记 ``pci_ids`` 的 → 一台都不排除；
+    * 台账里没有这台主机的任何 PCI 身份（没扫过 / 设备行缺 ID）→ 保留；
+    * 只有「台账有 PCI 身份 + 没有任何一条命中选中型号」才排除。
+    """
+    items = list(hosts)
+    scope = product_scope if product_scope is not None and product_scope.active else None
+    if scope is None or not scope.all_declare_pci():
+        return items, []
+    declared = scope.pci_ids()
+    kept: list[Host] = []
+    dropped: list[str] = []
+    for host in items:
+        ids = tuple(device_pci.get(host.id) or ())
+        if not ids or pci_matches(declared, ids):
+            kept.append(host)
+        else:
+            dropped.append(host.id)
+    return kept, dropped
+
+
+def narrow_hosts(
+    hosts: Sequence[Host],
+    probes: Mapping[str, HostProbe | None],
+    product_scope: ProductScope | None = None,
+) -> tuple[list[Host], list[str]]:
+    """按选中产品型号的 PCI 身份**收窄主机**：确定没有选中型号卡的主机不进表。
+
+    返回 ``(保留的主机, 被排除的 host_id 列表)``。保留口径（宁可留着让人看见阻断原因）：
+
+    * 没选型号 / 选中的型号里有没登记 ``pci_ids`` 的 → 一台都不排除（判不了，不猜）；
+    * 探针失败（``probe is None``）或读不到主机 PCI 表（``pci_state_known`` 为假）→ **保留**
+      （否则 ``HOST_UNREACHABLE`` / ``CARD_STATE_UNKNOWN`` 会静默消失）；
+    * 只有「探针成功 + PCI 表读到了 + 没有任何一张卡命中选中型号」才排除。
+
+    逐驱动的判卡（``CARD_NOT_PRESENT`` / ``CARD_NOT_SELECTED``）仍在 :func:`_card_block` 里 ——
+    这里只回答「这台主机压根不该出现在本次范围里」。
+    """
+    items = list(hosts)
+    scope = product_scope if product_scope is not None and product_scope.active else None
+    if scope is None or not scope.all_declare_pci():
+        return items, []
+    declared = scope.pci_ids()
+    kept: list[Host] = []
+    dropped: list[str] = []
+    for host in items:
+        probe = probes.get(host.id)
+        if probe is None or not probe.pci_state_known or not probe.pci_ids:
+            kept.append(host)
+            continue
+        if pci_matches(declared, probe.pci_ids):
+            kept.append(host)
+        else:
+            dropped.append(host.id)
+    return kept, dropped
+
+
 def plan_matrix(
     hosts: Sequence[Host],
     *,
@@ -384,11 +487,13 @@ def plan_matrix(
     repository: DriverRepository,
     probes: Mapping[str, HostProbe | None],
     pci_by: Mapping[tuple[str, str], tuple[str, ...] | None],
+    product_scope: ProductScope | None = None,
 ) -> tuple[DriverPlanEntry, ...]:
     """外层按矩阵 ``specs`` 顺序、内层按 ``hosts`` 顺序展开计划条目。
 
     ``pci_by`` 的键是 ``(host_id, vendor)``（同一台主机上不同厂商的卡各自一组 PCI 地址）；
     探针缺失 / PCI 缺失一律按未知处理（fail-closed 在 :func:`plan_entry` 里）。
+    ``product_scope`` 透传进 :func:`plan_entry`（选中型号范围，空 = 不过滤）。
     """
     entries: list[DriverPlanEntry] = []
     for spec in specs:
@@ -403,6 +508,7 @@ def plan_matrix(
                     repository=repository,
                     explicit_version=spec.version_for(probe.os_key) if probe is not None else None,
                     host_pci=pci_by.get((host.id, spec.vendor)),
+                    product_scope=product_scope,
                 )
             )
     return tuple(entries)
@@ -413,6 +519,8 @@ __all__ = [
     "ACTION_SKIP",
     "ACTION_UP_TO_DATE",
     "DriverPlanEntry",
+    "narrow_hosts",
     "plan_entry",
     "plan_matrix",
+    "prescreen_hosts",
 ]

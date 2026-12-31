@@ -345,14 +345,18 @@ def test_running_old_version_after_disk_upgrade_is_not_up_to_date(repo: DriverRe
 
 def test_running_version_used_even_when_disk_modinfo_missing(repo: DriverRepository) -> None:
     entry = _plan(
-        _installed_probe(module_versions={"ps3stor": None}, running_versions={"ps3stor": "2.0.0.105"}),
+        _installed_probe(
+            module_versions={"ps3stor": None}, running_versions={"ps3stor": "2.0.0.105"}
+        ),
         repo,
     )
     assert (entry.action, entry.code) == ("UP_TO_DATE", None)
     assert entry.installed_version == "2.0.0.105"
 
 
-def test_package_name_differs_from_module_uses_manifest_package_name(repo: DriverRepository) -> None:
+def test_package_name_differs_from_module_uses_manifest_package_name(
+    repo: DriverRepository,
+) -> None:
     """manifest.package.name 与模块名不同时，以包管理器查 manifest.package.name 为准。"""
     entry = _plan(
         _probe(
@@ -364,3 +368,222 @@ def test_package_name_differs_from_module_uses_manifest_package_name(repo: Drive
         repo,
     )
     assert entry.action == "UP_TO_DATE"
+
+
+# ---------------------------------------------------------------------- #
+# 选中产品型号范围（升级配置里选的产品型号 → 驱动只处理选中的型号）
+# ---------------------------------------------------------------------- #
+def _scope(*products: tuple[str, str, str, tuple[str, ...]]):
+    from firmware_manager.drivers.products import ProductScope
+
+    return ProductScope.from_products(
+        [
+            SimpleNamespace(key=key, label=label, model=label, vendor=vendor, pci_ids=pci_ids)
+            for key, label, vendor, pci_ids in products
+        ]
+    )
+
+
+def test_selected_model_present_allows_install(tmp_path: Path) -> None:
+    """清单没写 pci_ids（不限卡），选中型号声明了 PCI 且主机上真有 → 照常安装。"""
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    probe = _probe(pci_ids=("1000:10e2:1000:4010",), pci_state_known=True)
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    entry = _plan(probe, DriverRepository(root), product_scope=scope)
+    assert (entry.action, entry.code) == ("INSTALL", None)
+
+
+def test_selected_model_absent_blocks_with_card_not_selected(tmp_path: Path) -> None:
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    probe = _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True)
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    entry = _plan(probe, DriverRepository(root), product_scope=scope)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.CARD_NOT_SELECTED)
+    assert "2120-16i" in entry.reason
+    assert "1000:10e2" in entry.reason
+
+
+def test_host_with_unselected_model_of_same_vendor_blocks(tmp_path: Path) -> None:
+    """主机上是同厂的**另一个**型号（没被选中）→ 不能拿「选中型号的并集」放过它。"""
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    probe = _probe(pci_ids=("1000:10e2:1000:4010",), pci_state_known=True)
+    scope = _scope(("linkdata::2120-8i", "2120-8i", "Linkdata", ("1000:10e2:1000:4012",)))
+    entry = _plan(probe, DriverRepository(root), product_scope=scope)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.CARD_NOT_SELECTED)
+
+
+def test_selected_model_check_needs_pci_state_even_when_manifest_has_no_pci(tmp_path: Path) -> None:
+    """清单不限卡，但选中型号要靠 PCI 判 → 读不到 PCI 表必须阻断（不能当通过）。"""
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    probe = _probe(pci_ids=(), pci_state_known=False)
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    entry = _plan(probe, DriverRepository(root), product_scope=scope)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.CARD_STATE_UNKNOWN)
+
+
+def test_manifest_card_check_comes_before_selected_model_check(tmp_path: Path) -> None:
+    """驱动自己都不支持这张卡 → 报 CARD_NOT_PRESENT（而不是「没选中」）。"""
+    root = tmp_path / "drivers"
+    _add_package(root, pci_ids=("1ff2:20a1",))
+    write_driver_index(root)
+    probe = _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True)
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    entry = _plan(probe, DriverRepository(root), product_scope=scope)
+    assert (entry.action, entry.code) == ("SKIP", DriverCode.CARD_NOT_PRESENT)
+
+
+def test_selected_model_without_pci_ids_falls_back_to_manifest_only(tmp_path: Path) -> None:
+    """同一厂商的选中型号没登记 PCI 身份 → 只按厂商收窄，主机判卡仍按清单 pci_ids。"""
+    root = tmp_path / "drivers"
+    _add_package(root, pci_ids=("1ff2:20a1",))
+    write_driver_index(root)
+    repo = DriverRepository(root)
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ()))
+
+    present = _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True)
+    entry = _plan(present, repo, product_scope=scope)
+    assert entry.code == DriverCode.CARD_NOT_PRESENT
+
+    # 换到清单不声明 pci_ids 的驱动上：选中型号没 PCI 可判 → 不额外拦
+    root2 = tmp_path / "drivers2"
+    _add_package(root2)
+    write_driver_index(root2)
+    entry2 = _plan(
+        _probe(pci_ids=(), pci_state_known=False), DriverRepository(root2), product_scope=scope
+    )
+    assert (entry2.action, entry2.code) == ("INSTALL", None)
+
+
+def test_selected_models_of_other_vendor_do_not_gate_this_driver(tmp_path: Path) -> None:
+    """选中型号全是别的厂商 → 对 linkdata 这条驱动不产生 PCI 判据（厂商收窄由 build_scope 做）。"""
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    probe = _probe(pci_ids=(), pci_state_known=False)
+    scope = _scope(("stars::C82 PSW 63104", "C82 PSW 63104", "Stars", ("1eb6:6011:1eb6:6011",)))
+    entry = _plan(probe, DriverRepository(root), product_scope=scope)
+    assert (entry.action, entry.code) == ("INSTALL", None)
+
+
+def test_plan_matrix_passes_product_scope_to_every_entry(tmp_path: Path) -> None:
+    from firmware_manager.drivers.targets import DriverTargetSpec
+
+    root = tmp_path / "drivers"
+    _add_package(root)
+    write_driver_index(root)
+    hosts = [SimpleNamespace(id="srv-001"), SimpleNamespace(id="srv-002")]
+    probe = _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True)
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    entries = plan_matrix(
+        hosts,
+        specs=(DriverTargetSpec(vendor="linkdata", module="ps3stor"),),
+        repository=DriverRepository(root),
+        probes={"srv-001": probe, "srv-002": probe},
+        pci_by={
+            ("srv-001", "linkdata"): ("0000:41:00.0",),
+            ("srv-002", "linkdata"): ("0000:41:00.0",),
+        },
+        product_scope=scope,
+    )
+    assert [entry.code for entry in entries] == [DriverCode.CARD_NOT_SELECTED] * 2
+
+
+# ---------------------------------------------------------------------- #
+# narrow_hosts：选了产品型号时，没有该型号卡的主机整台不进表
+# ---------------------------------------------------------------------- #
+def test_narrow_hosts_drops_hosts_without_selected_card() -> None:
+    from firmware_manager.drivers.planner import narrow_hosts
+
+    hosts = [SimpleNamespace(id="srv-001"), SimpleNamespace(id="srv-002")]
+    probes = {
+        "srv-001": _probe(pci_ids=("1000:10e2:1000:4010",), pci_state_known=True),
+        "srv-002": _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True),
+    }
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    kept, dropped = narrow_hosts(hosts, probes, scope)
+    assert [host.id for host in kept] == ["srv-001"]
+    assert dropped == ["srv-002"]
+
+
+def test_narrow_hosts_keeps_probe_failure_and_unknown_card_state() -> None:
+    """探针失败 / 读不到 PCI 表的主机**保留** —— 否则 HOST_UNREACHABLE、CARD_STATE_UNKNOWN 会静默消失。"""
+    from firmware_manager.drivers.planner import narrow_hosts
+
+    hosts = [
+        SimpleNamespace(id="srv-001"),
+        SimpleNamespace(id="srv-002"),
+        SimpleNamespace(id="srv-003"),
+    ]
+    probes = {
+        "srv-001": None,
+        "srv-002": _probe(pci_ids=(), pci_state_known=False),
+        "srv-003": _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True),
+    }
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    kept, dropped = narrow_hosts(hosts, probes, scope)
+    assert [host.id for host in kept] == ["srv-001", "srv-002"]
+    assert dropped == ["srv-003"]
+
+
+def test_narrow_hosts_keeps_everything_without_scope_or_without_pci_identity() -> None:
+    from firmware_manager.drivers.planner import narrow_hosts
+    from firmware_manager.drivers.products import ProductScope
+
+    hosts = [SimpleNamespace(id="srv-001"), SimpleNamespace(id="srv-002")]
+    probes = {
+        "srv-001": _probe(pci_ids=("1000:10e2:1000:4010",), pci_state_known=True),
+        "srv-002": _probe(pci_ids=("8086:1234:8086:0001",), pci_state_known=True),
+    }
+    assert narrow_hosts(hosts, probes, None) == (hosts, [])
+    assert narrow_hosts(hosts, probes, ProductScope()) == (hosts, [])
+    # 选中的型号里有一个没登记 pci_ids → 判不了，一台都不排除
+    mixed = _scope(
+        ("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)),
+        ("stars::C82 PSW 63144", "C82 PSW 63144", "Stars", ()),
+    )
+    assert narrow_hosts(hosts, probes, mixed) == (hosts, [])
+
+
+# ---------------------------------------------------------------------- #
+# prescreen_hosts：探测前按设备台账预筛（台账里没有选中型号卡的主机连都不连）
+# ---------------------------------------------------------------------- #
+def test_prescreen_hosts_drops_host_whose_ledger_has_no_selected_card() -> None:
+    from firmware_manager.drivers.planner import prescreen_hosts
+
+    hosts = [SimpleNamespace(id="srv-001"), SimpleNamespace(id="srv-002")]
+    ledger = {
+        "srv-001": ("1000:10e2:1000:4010",),
+        "srv-002": ("1ff2:30a2:1ff2:0b21",),
+    }
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    kept, dropped = prescreen_hosts(hosts, ledger, scope)
+    assert [host.id for host in kept] == ["srv-001"]
+    assert dropped == ["srv-002"]
+
+
+def test_prescreen_hosts_keeps_hosts_without_ledger_or_without_scope() -> None:
+    """台账为空 / 没选型号 / 选中型号缺 pci_ids → 判不了就保留（fail-open，交给探测后复核）。"""
+    from firmware_manager.drivers.planner import prescreen_hosts
+    from firmware_manager.drivers.products import ProductScope
+
+    hosts = [SimpleNamespace(id="srv-001"), SimpleNamespace(id="srv-002")]
+    ledger = {"srv-001": ("1ff2:30a2:1ff2:0b21",), "srv-002": ()}
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    kept, dropped = prescreen_hosts(hosts, ledger, scope)
+    assert [host.id for host in kept] == ["srv-002"]
+    assert dropped == ["srv-001"]
+    assert prescreen_hosts(hosts, ledger, None) == (hosts, [])
+    assert prescreen_hosts(hosts, ledger, ProductScope()) == (hosts, [])
+    mixed = _scope(
+        ("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)),
+        ("stars::C82 PSW 63144", "C82 PSW 63144", "Stars", ()),
+    )
+    assert prescreen_hosts(hosts, ledger, mixed) == (hosts, [])

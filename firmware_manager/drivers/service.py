@@ -25,6 +25,7 @@ from ..identity import short_controller_host
 from ..paths import Layout
 from ..transport.executor import RemoteExecutor
 from ..transport.ssh import SSHManager
+from .pci import normalize_pci_id
 from .probe import HostProbe, probe_host
 from .repository import DriverRepository
 from .targets import DriverTargetSpec
@@ -195,6 +196,39 @@ def pci_by_host(
     }
 
 
+def pci_ids_by_host(
+    hosts: Sequence[Host],
+    devices_of: Callable[[str], Sequence[Device]],
+) -> dict[str, tuple[str, ...]]:
+    """设备台账 → ``host_id → 该主机所有设备的 PCI 身份串``（探测前按型号预筛用）。
+
+    每台设备拼成 ``vvvv:dddd``（缺子系统）或 ``vvvv:dddd:svvv:sddd``（齐备）再归一；
+    缺 ``pci_vendor_id`` / ``pci_device_id`` 的设备跳过（判不了就不拿它当依据）。
+    没台账的主机返回空元组 —— 调用方据此 fail-open（照旧探测）。
+    """
+    result: dict[str, tuple[str, ...]] = {}
+    for host in hosts:
+        ids: list[str] = []
+        for device in devices_of(host.id) or ():
+            vendor_id = str(getattr(device, "pci_vendor_id", "") or "").strip()
+            device_id = str(getattr(device, "pci_device_id", "") or "").strip()
+            if not vendor_id or not device_id:
+                continue
+            sub_vendor = str(getattr(device, "subsystem_vendor_id", "") or "").strip()
+            sub_device = str(getattr(device, "subsystem_device_id", "") or "").strip()
+            raw = (
+                f"{vendor_id}:{device_id}:{sub_vendor}:{sub_device}"
+                if sub_vendor and sub_device
+                else f"{vendor_id}:{device_id}"
+            )
+            try:
+                ids.append(normalize_pci_id(raw))
+            except ValueError:
+                continue
+        result[host.id] = tuple(dict.fromkeys(ids))
+    return result
+
+
 __all__ = [
     "DRIVER_JOB_ID_PREFIX",
     "build_driver_job_id",
@@ -203,6 +237,7 @@ __all__ = [
     "new_driver_job_id",
     "next_driver_job_seq",
     "pci_by_host",
+    "pci_ids_by_host",
     "probe_hosts",
     "vendor_pci_addresses",
 ]

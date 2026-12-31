@@ -251,3 +251,33 @@ def test_next_driver_job_seq_skips_used() -> None:
     first = build_driver_job_id("tower-1", created_at=when)
     assert next_driver_job_seq([first], controller_host="tower-1", created_at=when) == 2
     assert next_driver_job_seq([], controller_host="tower-1", created_at=when) == 1
+
+
+# ---------------- pci_ids_by_host ---------------- #
+def test_pci_ids_by_host_builds_four_and_two_segment_ids() -> None:
+    from firmware_manager.drivers.service import pci_ids_by_host
+
+    devices = [
+        Device(
+            host_id="srv-001",
+            device_type=DeviceType.SWITCH,
+            serial="SN-1",
+            pci_vendor_id="1eb6",
+            pci_device_id="6011",
+            subsystem_vendor_id="1eb6",
+            subsystem_device_id="6011",
+        ),
+        Device(
+            host_id="srv-001",
+            device_type=DeviceType.HBA,
+            serial="SN-2",
+            pci_vendor_id="1FF2",
+            pci_device_id="30A2",
+        ),
+        # 缺 PCI ID 的设备行不参与判据（否则会把「没登记」误当成「没有这张卡」）
+        Device(host_id="srv-001", device_type=DeviceType.HBA, vendor="Linkdata", serial="SN-3"),
+    ]
+    hosts = [_host("srv-001"), _host("srv-002")]
+    result = pci_ids_by_host(hosts, lambda hid: [d for d in devices if d.host_id == hid])
+    assert result["srv-001"] == ("1eb6:6011:1eb6:6011", "1ff2:30a2")
+    assert result["srv-002"] == ()

@@ -31,6 +31,7 @@ from typing import Final
 import yaml
 
 from .models import _reject_executable_keys
+from .products import ProductScope
 from .repository import DriverRepository
 
 #: 版本取值 ``latest`` = 不钉版本，planner 去仓库挑语义序最高的。
@@ -220,20 +221,38 @@ def build_scope(
     matrix_ref: str = "",
     vendors: Sequence[str] = (),
     targets_dir: Path = DEFAULT_TARGETS_DIR,
+    product_scope: ProductScope | None = None,
 ) -> DriverTargetMatrix:
     """矩阵解析 + 厂商过滤 + 版本校对 → 本次要跑的驱动范围（CLI 与 GUI 共用这一条路径）。
 
     ``matrix_ref`` 为空 = 隐式矩阵（仓库全量 latest）；``vendors`` 非空则只保留这些厂商（空 = 全部）。
+    ``product_scope`` 是升级配置里选中的产品型号：非空则只保留这些型号所属厂商的驱动。
+    同一台主机上还有哪些卡要被处理，由 :func:`~firmware_manager.drivers.planner._card_block`
+    按选中型号的 PCI 身份逐主机判（这里只管厂商级收窄）。
     """
     if (matrix_ref or "").strip():
         matrix = load_matrix(resolve_matrix_file(matrix_ref, targets_dir=targets_dir))
     else:
         matrix = implicit_matrix(repository)
-    wanted = {vendor.strip().lower() for vendor in vendors if vendor and vendor.strip()}
+    explicit = {vendor.strip().lower() for vendor in vendors if vendor and vendor.strip()}
+    selected_scope = product_scope if product_scope is not None and product_scope.active else None
+    selected = selected_scope.vendors() if selected_scope is not None else set()
+    if explicit and selected and not (explicit & selected):
+        raise DriverTargetsError(
+            f"选中的产品型号（{'、'.join(selected_scope.labels())}）与厂商筛选 "
+            f"{sorted(explicit)} 没有交集（型号厂商：{sorted(selected)}）"
+        )
+    wanted = (explicit & selected) if (explicit and selected) else (explicit or selected)
     if wanted:
         specs = tuple(spec for spec in matrix.specs if spec.vendor in wanted)
         if not specs:
-            msg = f"矩阵 {matrix.name} 里没有厂商 {sorted(wanted)} 的驱动"
+            if selected_scope is not None:
+                msg = (
+                    f"选中的产品型号（{'、'.join(selected_scope.labels())}）在矩阵 "
+                    f"{matrix.name} 里没有对应驱动（厂商：{sorted(wanted)}）"
+                )
+            else:
+                msg = f"矩阵 {matrix.name} 里没有厂商 {sorted(wanted)} 的驱动"
             raise DriverTargetsError(msg)
         matrix = DriverTargetMatrix(name=matrix.name, specs=specs, source=matrix.source)
     validate_matrix(matrix, repository)

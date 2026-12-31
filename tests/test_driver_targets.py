@@ -180,3 +180,61 @@ def test_build_scope_filters_by_vendor_and_errors_when_empty(repo_root: Path) ->
 def test_build_scope_without_matrix_uses_implicit_latest(repo_root: Path) -> None:
     scoped = build_scope(DriverRepository(repo_root))
     assert [spec.driver_key for spec in scoped.specs] == ["broadcom/mpt3sas", "linkdata/ps3stor"]
+
+
+# ---------------------------------------------------------------------- #
+# 选中产品型号范围（升级配置里选的产品型号 → 只跑这些型号所属厂商的驱动）
+# ---------------------------------------------------------------------- #
+def _scope(*products: tuple[str, str, str, tuple[str, ...]]):
+    from types import SimpleNamespace
+
+    from firmware_manager.drivers.products import ProductScope
+
+    return ProductScope.from_products(
+        [
+            SimpleNamespace(key=key, label=label, model=label, vendor=vendor, pci_ids=pci_ids)
+            for key, label, vendor, pci_ids in products
+        ]
+    )
+
+
+def test_build_scope_narrows_to_selected_product_vendors(repo_root: Path) -> None:
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ("1000:10e2",)))
+    scoped = build_scope(DriverRepository(repo_root), product_scope=scope)
+    assert [spec.driver_key for spec in scoped.specs] == ["linkdata/ps3stor"]
+
+
+def test_build_scope_selected_products_and_vendor_filter_intersect(repo_root: Path) -> None:
+    repo = DriverRepository(repo_root)
+    matrix_path = _write_matrix(repo_root.parent / "prod-mix.yaml", _GOOD_MATRIX)
+    scope = _scope(
+        ("linkdata::2120-16i", "2120-16i", "Linkdata", ()),
+        ("broadcom::9500-16i", "9500-16i", "Broadcom", ()),
+    )
+    scoped = build_scope(
+        repo, matrix_ref=str(matrix_path), vendors=("broadcom",), product_scope=scope
+    )
+    assert [spec.driver_key for spec in scoped.specs] == ["broadcom/mpt3sas"]
+
+
+def test_build_scope_selected_products_without_vendor_overlap_errors(repo_root: Path) -> None:
+    scope = _scope(("linkdata::2120-16i", "2120-16i", "Linkdata", ()))
+    with pytest.raises(DriverTargetsError) as excinfo:
+        build_scope(DriverRepository(repo_root), vendors=("broadcom",), product_scope=scope)
+    assert "没有交集" in str(excinfo.value)
+    assert "2120-16i" in str(excinfo.value)
+
+
+def test_build_scope_selected_products_without_driver_in_matrix_errors(repo_root: Path) -> None:
+    scope = _scope(("stars::C82 PSW 63104", "C82 PSW 63104", "Stars", ("1eb6:6011:1eb6:6011",)))
+    with pytest.raises(DriverTargetsError) as excinfo:
+        build_scope(DriverRepository(repo_root), product_scope=scope)
+    assert "没有对应驱动" in str(excinfo.value)
+    assert "C82 PSW 63104" in str(excinfo.value)
+
+
+def test_build_scope_empty_product_scope_keeps_every_driver(repo_root: Path) -> None:
+    from firmware_manager.drivers.products import ProductScope
+
+    scoped = build_scope(DriverRepository(repo_root), product_scope=ProductScope())
+    assert [spec.driver_key for spec in scoped.specs] == ["broadcom/mpt3sas", "linkdata/ps3stor"]
