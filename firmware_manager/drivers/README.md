@@ -183,6 +183,10 @@ drivers:
 - `--matrix prod-mix` 按名字找 `config/driver_targets/prod-mix.yaml`；`--matrix <路径>` 直接给文件；
 - 落主机之前先把矩阵点名的驱动/版本对一遍仓库，**缺一个就整份拒用**（不碰主机）；
 - `-v/--vendor` 只是**过滤**矩阵里的厂商（可给多个，缺省 = 全部）；
+- `--product <型号键>`（可多次，键取自 `config/products.yaml`）= 把范围再收窄到**升级配置里选中的产品型号**
+  （界面「驱动」页签自动跟随「产品型号」下拉，不用手填）：只保留选中型号所属厂商的驱动，
+  且主机上必须真有选中型号的卡（判据见 §6），否则该主机那条 `CARD_NOT_SELECTED` 跳过；
+  不给 `--product` 或一个型号都没选 = 不过滤（与旧行为一致）。与 `-v` 同时给时取交集，没交集直接报错；
 - **钉旧版本会被 `DOWNGRADE_NOT_SUPPORTED` 阻断**：本工具只做安装/升级，不做降级 —— 要装旧版请先在目标机上卸载。
 
 ```bash
@@ -206,8 +210,27 @@ pci_ids:
 - 读不到主机 PCI 表（虚拟化 / sysfs 缺失）→ `CARD_STATE_UNKNOWN` 阻断；
 - 主机上没这张卡 → `CARD_NOT_PRESENT` 跳过（多台主机混跑时绝大多数「跳过」行是这一条）；
 - `config/products.yaml` 里各型号的 `pci_ids` 可以直接抄过来。
-- 判定顺序（契约）：探针失败 → OS 未识别 → 无包 → **卡状态未知 → 没卡** → 包格式不符 →
-  启动盘未知 → 卡下系统 → 已达标 → 未安装/可升级 → 降级阻断。
+- **与「选中的产品型号」联动**（界面「产品型号」下拉 / CLI `--product`，没选 = 不过滤）：
+  - 驱动范围先按**厂商**收窄到选中型号所属厂商（`drivers/targets.py::build_scope`，见 §5）；
+  - 主机侧再加一条**独立的**判据：主机的 PCI 设备表必须命中**选中型号**的 `pci_ids`
+    （`drivers/products.py::ProductScope` + `drivers/planner.py::_card_block`）——
+    驱动清单自己声明的 `pci_ids` 与选中型号的 `pci_ids` **各自独立**去比主机，
+    两条都过才算命中（等价于两者取交集，且各自保留声明的精度：两段看 `vendor:device`、四段全等）；
+  - 为什么不能只拿「选中型号的并集」去比主机：那样会把只支持 X 型号的驱动装到同厂商 Y 型号的主机上；
+  - 主机会在两张都过的前提下，驱动不支持该卡 → `CARD_NOT_PRESENT`；驱动支持但主机上没有
+    **选中的**型号 → `CARD_NOT_SELECTED`（跳过，不算失败）；
+  - 选中型号时**主机也收窄**：探针成功 + 读到了 PCI 表 + 没有任何一张卡命中选中型号的主机
+    整台**不进表**（`drivers/planner.py::narrow_hosts`；CLI stderr / GUI 日志点名被排除的 host_id）；
+    探针失败或读不到 PCI 表的主机仍保留（`HOST_*` / `CARD_STATE_UNKNOWN` 要看得见）；
+    选中型号里有一个没登记 `pci_ids` 时不收窄主机（判不了，不猜）；
+  - 探测**之前**先用固件扫描入库的**设备台账**预筛（`drivers/service.py::pci_ids_by_host` +
+    `drivers/planner.py::prescreen_hosts`）：台账里没有任何一条 PCI 身份命中选中型号的主机直接排除、
+    **不再开 SSH**（日志点名「按设备台账排除 N 台…（未探测）」）；台账里没有这台主机（没扫过 /
+    设备行缺 PCI ID）或选中型号没登记 `pci_ids` → 照旧探测（fail-open），探完仍由 `narrow_hosts` 复核；
+  - 选中型号没写 `pci_ids`（产品表里留空）时无法按 PCI 身份判定 → 该厂商退化成只用驱动清单的
+    `pci_ids` + 厂商收窄（文档与界面都如实写明这条限制）；
+- 判定顺序（契约）：探针失败 → OS 未识别 → 无包 → **卡状态未知 → 没卡（驱动不支持）→ 没选中型号的卡**
+  → 包格式不符 → 启动盘未知 → 卡下系统 → 已达标 → 未安装/可升级 → 降级阻断。
 
 ## 7. 批量入库（一次多个 OS 版本）
 
@@ -295,6 +318,7 @@ fwmanager driver upload \
 | `PACKAGE_NOT_FOUND` / `PACKAGE_FORMAT_MISMATCH` | 没有匹配该 OS / 格式不符的包 | 装前 |
 | `CARD_STATE_UNKNOWN` | 读不到目标机 PCI 设备表，无法确认产品卡是否在位（fail-closed） | 装前 |
 | `CARD_NOT_PRESENT` | 该主机上没有驱动声明 `pci_ids` 支持的产品卡（跳过，不算失败） | 装前 |
+| `CARD_NOT_SELECTED` | 该主机上没有**选中的产品型号**的卡（驱动支持这张卡，只是本次没选这个型号；跳过） | 装前 |
 | `HOST_UNREACHABLE` / `AUTH_FAILED` / `HOST_PROBE_FAILED` | 探针阶段失败 | 装前 |
 | `PACKAGE_SHA256_MISMATCH` / `UPLOAD_FAILED` | 上传前的包校验 / 上传失败 | 安装 |
 | `PERM_DENIED` / `INSTALL_FAILED` / `VERIFY_VERSION_MISMATCH` | 提权 / 安装 / 版本校验失败 | 安装 |

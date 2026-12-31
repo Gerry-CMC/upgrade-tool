@@ -35,9 +35,63 @@
   * 回归：`tests/test_switch_guard.py`（10 例）/ `tests/test_gui_switch_confirm.py`（9 例）/
     `tests/test_gui_upgrade_switch_gate.py`（2 例，走真 `MainWindow._on_upgrade`）/
     `tests/test_cli_switch_risk_gate.py`（5 例）。
+- **「驱动」页签新增「打开驱动目录」按钮**：一键在文件管理器里打开「驱动仓库」输入框当前指向的目录，
+  看当前所在的所有驱动（`<厂商>/<模块>/<os_key>/<版本>/`）；与「① 扫描驱动状态」读的是同一次解析
+  （相对路径按当前工作目录解析），目录不存在只提示、不建空目录。回归：`tests/test_driver_gui.py::
+  test_open_drivers_dir_button_opens_the_configured_repo`。
+- **驱动安装/升级跟随「升级配置」里选中的产品型号**：固件侧「产品型号」下拉选了什么，
+  「驱动」页签的扫描 / 安装范围就收窄到那些型号 —— 选了型号只处理这些型号所属厂商的驱动，
+  且主机上必须真有选中型号的卡；一个型号都没选 = 不过滤（与旧行为一致）。
+  * 新增纯模块 `firmware_manager/drivers/products.py`（`SelectedProduct` / `ProductScope`，
+    鸭子类型，不 import catalog/GUI）：从产品型号取厂商（小写）与 `pci_ids`（经 `normalize_pci_id`
+    归一、去重、保序），`describe()` 给「已选产品型号：A、B」/「未选产品型号（处理全部型号）」；
+  * 两层收窄：① `drivers/targets.py::build_scope(..., product_scope=…)` 把矩阵/隐式矩阵的驱动按
+    选中型号的**厂商**过滤（与 `-v/--vendor` 同时给时取交集，没交集或过滤后为空 → `DriverTargetsError`
+    并点名选中的型号）；② `drivers/planner.py::_card_block` 在驱动清单 `pci_ids` 之外再**独立**要求
+    主机 PCI 设备表命中选中型号的 `pci_ids`（两条各自保留声明精度：两段看 `vendor:device`、四段全等；
+    不并集比对 —— 否则会把只支持 X 型号的驱动装到同厂 Y 型号主机上）；
+  * 新增独立码 `CARD_NOT_SELECTED`（`DriverCode` 与 `DRIVER_CODE_LABELS`）：驱动支持这张卡、只是本次
+    没选这个型号 → 跳过不算失败，与「驱动不支持该卡」的 `CARD_NOT_PRESENT` 分开写；
+    判定顺序仍在包格式 / 启动盘 / 卡下系统之前；
+  * 选中型号在产品表里没写 `pci_ids` 时无法按 PCI 判定 → 该厂商退化成按驱动清单 `pci_ids` + 厂商收窄；
+  * GUI：`gui/driver_tab.py` 顶部新增范围提示行（跟随「升级配置」的产品型号下拉，切到本页签也会刷新），
+    `_common()` 带出 `ProductScope` 交给 `DriverWorker(product_scope=…)`，安装二次确认文案写明选中的型号；
+  * CLI：`driver scan` / `driver install` 新增 `--product`（可多次，键取自 `config/products.yaml`，
+    未知键在建连主机前就报错），`--format json` 时范围说明走 stderr 不污染 stdout；
+  * 选中型号时**主机也收窄**：探针成功且读到了 PCI 表、但没有任何一张卡命中选中型号的主机整台不进表
+    （`drivers/planner.py::narrow_hosts`，CLI stderr / GUI 日志点名被排除的 host_id）；探针失败或
+    读不到 PCI 表的主机仍保留（`HOST_*` / `CARD_STATE_UNKNOWN` 要看得见）；选中型号里有一个没登记
+    `pci_ids` 时不收窄主机（判不了，不猜）；
+  * 回归：`tests/test_driver_products.py`、`tests/test_driver_planner.py`（选中型号命中/未命中/
+    同厂未选型号/选中型号无 pci_ids 退化/别厂不设限/plan_matrix 透传）、`tests/test_driver_targets.py`
+    （厂商收窄 / 与 `-v` 交集 / 无交集报错 / 选中型号无对应驱动报错）、`tests/test_driver_cli.py`
+    （`--product` 范围与确认文案 / `CARD_NOT_SELECTED` / 未知键 fail-fast / `--help`）。
+- **选中产品型号时不再对「明显无关」的主机开 SSH**：原来「按型号收窄主机」（`narrow_hosts`）要等探测
+  拿到真机 PCI 表才能判 —— 于是选了型号、表里只有 1 台主机，日志里仍写着「探测 N 台主机」（现场
+  截图：扫描出 srv-010 一台，安装前却连了 srv-004 + srv-010 两台）。修法：探测**之前**先用固件扫描
+  入库的**设备台账**（`Repository.devices_of` 的 `pci_vendor_id/device_id/subsystem_*`）预筛 ——
+  `drivers/service.py::pci_ids_by_host` + `drivers/planner.py::prescreen_hosts`：
+  * 台账里没有任何一条 PCI 身份命中选中型号的主机**直接排除、不再探测**（CLI stderr / GUI 日志点名
+    「按设备台账排除 N 台没有该型号卡的主机（未探测）：…」）；
+  * 台账里没有这台主机（没扫过 / 设备行缺 PCI ID）或选中型号没登记 `pci_ids` → 照旧探测（fail-open），
+    探测后仍由 `narrow_hosts` 用真机 PCI 表复核；
+  * CLI `driver scan` / `driver install` 与 GUI `DriverWorker` 同一口径；
+  * 回归：`tests/test_driver_planner.py`（`prescreen_hosts` 丢弃 / fail-open）、
+    `tests/test_driver_service.py::test_pci_ids_by_host_builds_four_and_two_segment_ids`、
+    `tests/test_driver_cli.py::test_scan_product_scope_prescreens_by_ledger_and_skips_ssh`。
 
 ### 修复
 
+- **驱动页签扫描完会「自动填上厂商」**：`gui/driver_tab.py::_on_done` 原来在「厂商」留空时
+  `setCurrentIndex(0)`（且给空的可编辑 `QComboBox` 加 item 后 Qt 本身也会选中第 0 项），
+  界面于是显示成一个**本次扫描并没有用过**的厂商筛选 —— 表里却是全部厂商的行，对不上账。
+  修法：扫描完只把扫到的厂商补进下拉**选项**，并还原用户原来的输入（空就保持空）。
+  护栏：`tests/test_driver_gui.py::test_scan_does_not_autofill_the_vendor_input`。
+- **窗口拖不窄（最小宽度被驱动页签顶到 2100px）**：驱动页签把提示行 + 驱动仓库 / 厂商 / 目标矩阵 /
+  「安装后重启主机」/ 三个按钮全塞进同一条 `QHBoxLayout`，最小宽度被顶到 2058px，整窗
+  `minimumSize` 变成 2100×848 —— 比 1920 屏还宽，窗口左右拖不动。修法：`gui/driver_tab.py::_build`
+  拆成两行（提示 + 型号范围一行；控件一行），提示文案缩短（全文仍在 ToolTip）——
+  实测整窗最小宽度 2100 → 1296（其余页签里「任务执行」最宽 1272）。
 - **Linux 上同一型号被拆成两个包目录（大小写敏感文件系统）**：Windows / macOS 上
   `x100` 与 `X100` 是同一个目录，Linux 上是两个 —— 已入库的 `raid/acme/x100` 再按
   `X100` 发一次，「换镜像」会悄悄变成「新增第二个包」并丢掉人工校准过的 `identity`
